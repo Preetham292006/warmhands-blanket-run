@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { TopBar } from "@/components/TopBar";
+import { NextStepFooter, PageIntroBanner } from "@/components/PageHelpers";
 import {
   AuditVerifyResult,
   DashboardData,
@@ -12,6 +13,7 @@ import {
   performDispatchAction,
   purgeDlq,
   QueueHealth,
+  resetDemoState,
   triggerDlqTest,
   verifyAuditChain,
 } from "@/lib/api";
@@ -60,7 +62,7 @@ const FINOPS_ROWS = [
   },
   {
     service: "AWS Amplify Hosting (Static Export)",
-    assumption: "Static Next.js bundle (~380 KB) + 10 GB served",
+    assumption: "Static Next.js bundle (~395 KB) + 10 GB served",
     freeTier: "$0.00 (15 GB/mo)",
     postFree: "$1.50",
   },
@@ -71,6 +73,7 @@ export default function LiveDispatchAuditPage() {
   const [queueHealth, setQueueHealth] = useState<QueueHealth | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
   const [selectedDispatchId, setSelectedDispatchId] = useState<string>("");
   const [acting, setActing] = useState(false);
@@ -137,6 +140,23 @@ export default function LiveDispatchAuditPage() {
         )}&token=${encodeURIComponent(activeDispatch.handoffToken)}`
       : "/handoff/";
 
+  const handleResetDemo = async () => {
+    setResetting(true);
+    setError(null);
+    setDlqNotice(null);
+    setAuditVerify(null);
+    setLatestDecision(null);
+    try {
+      await resetDemoState();
+      setDlqNotice("Demo restored to clean open Hyderabad shelters & 0 DLQ items.");
+      await loadAll(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Reset failed");
+    } finally {
+      setResetting(false);
+    }
+  };
+
   const handleAction = async (action: "ADVANCE_STAGE" | "REROUTE") => {
     if (!activeDispatch?.dispatchId) return;
     setActing(true);
@@ -196,7 +216,9 @@ export default function LiveDispatchAuditPage() {
     try {
       const qh = await purgeDlq();
       setQueueHealth(qh);
-      setDlqNotice("Drained warmhands-dispatch-queue and warmhands-dispatch-dlq to 0 messages.");
+      setDlqNotice(
+        "Cleared the Failed-Alert Box (warmhands-dispatch-queue and DLQ are now at 0)."
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "DLQ purge failed");
     } finally {
@@ -210,9 +232,16 @@ export default function LiveDispatchAuditPage() {
         onRefresh={() => loadAll(true)}
         isRefreshing={refreshing}
         lastLatencyMs={lastLatencyMs}
+        onReset={handleResetDemo}
+        isResetting={resetting}
       />
 
-      <main className="flex-1 w-full max-w-[1440px] mx-auto px-xl py-xl flex flex-col gap-xl">
+      <main className="flex-1 w-full max-w-[1440px] mx-auto px-xl py-xl flex flex-col gap-lg">
+        <PageIntroBanner
+          purpose="Follow a live blanket delivery, redirect it during an emergency, verify zero tampering, or scan the QR with your phone."
+          tryThis="Simulate Emergency Surge (Reroute), then scan the QR code with your camera."
+        />
+
         {error && (
           <div className="bg-error-container border border-error rounded-md p-md flex items-center justify-between gap-md">
             <span className="font-body text-body-sm text-on-error-container">
@@ -234,9 +263,9 @@ export default function LiveDispatchAuditPage() {
           <div className="lg:col-span-8 bg-surface-elevated border border-outline rounded-md p-xl flex flex-col gap-lg">
             <header className="flex flex-wrap items-center justify-between gap-md border-b border-outline pb-lg">
               <div className="flex flex-col gap-xs">
-                <div className="flex items-center gap-sm">
+                <div className="flex flex-wrap items-center gap-sm">
                   <h1 className="font-headline text-headline-lg text-on-surface">
-                    Live Dispatch &amp; Cost-Aware Optimizer
+                    4. Live Blanket Delivery &amp; Emergency Rerouting
                   </h1>
                   {activeDispatch?.dispatchId && (
                     <select
@@ -260,7 +289,7 @@ export default function LiveDispatchAuditPage() {
                   {activeDispatch
                     ? `Active Route: ${activeDispatch.route} (Volunteer: ${
                         activeDispatch.volunteerName || "Assigned"
-                      } • Qty: ${activeDispatch.quantity ?? 1})`
+                      } · Qty: ${activeDispatch.quantity ?? 1})`
                     : "No active dispatches yet. Claim a shelter batch to create a dispatch."}
                 </p>
               </div>
@@ -270,7 +299,7 @@ export default function LiveDispatchAuditPage() {
                   type="button"
                   disabled={acting || !activeDispatch || currentStage >= 3}
                   onClick={() => handleAction("ADVANCE_STAGE")}
-                  className="inline-flex items-center justify-center gap-xs px-md py-sm rounded bg-secondary text-on-secondary font-label text-label-md hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity"
+                  className="inline-flex items-center justify-center gap-xs px-md py-sm rounded bg-secondary text-on-secondary font-label text-label-md hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-opacity"
                 >
                   <span className="material-symbols-outlined text-title-md">
                     skip_next
@@ -288,15 +317,16 @@ export default function LiveDispatchAuditPage() {
                     currentStage >= 3
                   }
                   onClick={() => handleAction("REROUTE")}
-                  className="inline-flex items-center justify-center gap-xs px-md py-sm rounded bg-warning-container border border-warning text-on-warning-container font-label text-label-md hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity"
+                  title="Simulates a sudden influx at another shelter and picks the optimal route"
+                  className="inline-flex items-center justify-center gap-xs px-md py-sm rounded bg-warning-container border border-warning text-on-warning-container font-label text-label-md hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warning transition-opacity"
                 >
                   <span className="material-symbols-outlined text-title-md">
                     alt_route
                   </span>
                   <span>
                     {acting
-                      ? "Optimizing..."
-                      : "Simulate Mid-Route Shelter Spike"}
+                      ? "Rerouting..."
+                      : "Simulate Emergency Surge (Reroute)"}
                   </span>
                 </button>
               </div>
@@ -309,14 +339,14 @@ export default function LiveDispatchAuditPage() {
                   stage: 0,
                   code: "STAGE 01",
                   label: "PLEDGED",
-                  desc: "Rekognition verified",
+                  desc: "AI checked gear",
                   icon: "check_circle",
                 },
                 {
                   stage: 1,
                   code: "STAGE 02",
                   label: "BATCH_CLAIMED",
-                  desc: `Lock: ${activeDispatch?.volunteerName || "Pending"}`,
+                  desc: `Locked: ${activeDispatch?.volunteerName || "Pending"}`,
                   icon: "lock",
                 },
                 {
@@ -330,7 +360,7 @@ export default function LiveDispatchAuditPage() {
                   stage: 3,
                   code: "STAGE 04",
                   label: "DELIVERED",
-                  desc: "Warden QR handoff",
+                  desc: "Warden QR confirmed",
                   icon: "verified",
                 },
               ].map((step) => {
@@ -370,10 +400,10 @@ export default function LiveDispatchAuditPage() {
                 <div className="flex flex-wrap items-center justify-between gap-md">
                   <div className="flex items-center gap-sm">
                     <span className="px-sm py-xs rounded-sm bg-warning-container text-on-warning-container font-mono text-mono-sm">
-                      EXPLAINABLE OPTIMIZER DECISION
+                      WHY THIS ROUTE WAS CHOSEN
                     </span>
                     <h2 className="font-title text-title-md text-on-surface">
-                      {displayedExplanation.oldShelterName} →{" "}
+                      {displayedExplanation.oldShelterName} &rarr;{" "}
                       {displayedExplanation.newShelterName}
                     </h2>
                   </div>
@@ -384,7 +414,7 @@ export default function LiveDispatchAuditPage() {
                         ? "FULFILLED"
                         : displayedExplanation.oldShelterPreSpikeUrgency ??
                           displayedExplanation.oldUrgency}{" "}
-                      →{" "}
+                      &rarr;{" "}
                       <strong className="text-primary">
                         {displayedExplanation.newShelterPostSpikeUrgency ??
                           displayedExplanation.newUrgency}
@@ -408,7 +438,7 @@ export default function LiveDispatchAuditPage() {
 
                 {displayedExplanation.candidatesRanked &&
                   displayedExplanation.candidatesRanked.length > 0 && (
-                    <div className="bg-surface-elevated border border-outline rounded-sm overflow-hidden">
+                    <div className="bg-surface-elevated border border-outline rounded-sm overflow-x-auto">
                       <table className="w-full text-left border-collapse">
                         <thead className="bg-surface-muted border-b border-outline">
                           <tr>
@@ -422,7 +452,7 @@ export default function LiveDispatchAuditPage() {
                               Urgency Score
                             </th>
                             <th className="px-md py-xs font-label text-label-sm uppercase text-on-surface-secondary">
-                              Deficit / Vulnerable
+                              Need / Residents
                             </th>
                             <th className="px-md py-xs font-label text-label-sm uppercase text-on-surface-secondary text-right">
                               Detour &amp; ETA
@@ -448,8 +478,8 @@ export default function LiveDispatchAuditPage() {
                                   {c.urgencyScore}/100
                                 </td>
                                 <td className="px-md py-xs font-mono text-mono-sm text-on-surface-secondary tabular-nums">
-                                  {c.remainingNeed} kits • {c.vulnerableCount}{" "}
-                                  people
+                                  {c.remainingNeed} kits &middot;{" "}
+                                  {c.vulnerableCount} people
                                 </td>
                                 <td className="px-md py-xs font-mono text-mono-sm text-on-surface-muted text-right tabular-nums">
                                   +{c.detourKm} km (+{c.etaDeltaMins}m)
@@ -480,8 +510,9 @@ export default function LiveDispatchAuditPage() {
                 Shelter Warden QR Handoff
               </h2>
               <p className="font-body text-body-sm text-on-surface-secondary">
-                Scan with phone camera to confirm delivery live in English /
-                తెలుగు / हिन्दी.
+                1. Point your phone camera at this code &rarr; 2. Pick English /
+                తెలుగు / हिन्दी &rarr; 3. Tap Confirm Delivery &amp; hit Refresh
+                here.
               </p>
             </div>
 
@@ -500,8 +531,9 @@ export default function LiveDispatchAuditPage() {
                 </div>
               )}
               {activeDispatch && (
-                <span className="font-mono text-mono-sm text-on-surface-muted">
-                  {activeDispatch.dispatchId} • {activeDispatch.shelterName}
+                <span className="font-mono text-mono-sm text-on-surface-muted text-center">
+                  {activeDispatch.dispatchId} &middot;{" "}
+                  {activeDispatch.shelterName}
                 </span>
               )}
             </div>
@@ -531,21 +563,18 @@ export default function LiveDispatchAuditPage() {
             <div className="flex flex-col gap-xs">
               <div className="flex items-center gap-sm">
                 <span className="px-sm py-xs rounded-sm bg-secondary text-on-secondary font-mono text-mono-sm">
-                  ASYNC EVENT PIPELINE
+                  SQS + DLQ SAFETY NET
                 </span>
                 <h2 className="font-headline text-headline-md text-on-surface">
-                  Async Event Pipeline (Amazon SQS + DLQ + Worker Lambda)
+                  Background Alert Queue (SQS + Failed-Alert Box)
                 </h2>
               </div>
               <p className="font-body text-body-sm text-on-surface-secondary">
-                DynamoDB Commit &rarr;{" "}
-                <span className="font-mono">warmhands-dispatch-queue</span> &rarr;{" "}
-                <span className="font-mono">warmhands-dispatch-worker</span> &rarr;{" "}
-                Amazon SNS (redrive maxReceiveCount=3 to{" "}
-                <span className="font-mono">warmhands-dispatch-dlq</span>).
+                Alerts send in the background. If an alert fails 3 times, it
+                lands in the Failed-Alert Box (DLQ) so the app never crashes.
               </p>
             </div>
-            <div className="flex items-center gap-sm shrink-0">
+            <div className="flex flex-wrap items-center gap-sm shrink-0">
               <button
                 type="button"
                 onClick={() => loadAll(true)}
@@ -557,13 +586,16 @@ export default function LiveDispatchAuditPage() {
                 type="button"
                 disabled={testingDlq}
                 onClick={handleTestDlq}
+                title="Simulates a failed notification to verify DLQ isolation"
                 className="inline-flex items-center gap-xs px-md py-sm rounded bg-warning-container border border-warning text-on-warning-container font-label text-label-md hover:opacity-90 disabled:opacity-50"
               >
                 <span className="material-symbols-outlined text-title-md">
                   bug_report
                 </span>
                 <span>
-                  {testingDlq ? "Enqueuing Poison Pill..." : "Test DLQ Resilience"}
+                  {testingDlq
+                    ? "Testing Safety Net..."
+                    : "Test Failed-Alert Safety Net"}
                 </span>
               </button>
               <button
@@ -574,12 +606,15 @@ export default function LiveDispatchAuditPage() {
                     (queueHealth?.messagesVisible ?? 0) === 0)
                 }
                 onClick={handlePurgeDlq}
+                title="Empty the DLQ safety bin"
                 className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-elevated border border-outline text-on-surface font-label text-label-md hover:bg-surface-muted disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <span className="material-symbols-outlined text-title-md">
                   delete_sweep
                 </span>
-                <span>{purgingDlq ? "Purging..." : "Purge DLQ"}</span>
+                <span>
+                  {purgingDlq ? "Clearing..." : "Clear Failed-Alert Box"}
+                </span>
               </button>
             </div>
           </div>
@@ -593,7 +628,7 @@ export default function LiveDispatchAuditPage() {
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-md">
             <div className="bg-surface border border-outline rounded-sm p-md">
               <span className="font-label text-label-sm uppercase text-on-surface-muted block">
-                Queue Visible
+                Waiting in Queue
               </span>
               <span className="font-kpi text-headline-md text-on-surface tabular-nums">
                 {queueHealth?.messagesVisible ?? 0}
@@ -601,7 +636,7 @@ export default function LiveDispatchAuditPage() {
             </div>
             <div className="bg-surface border border-outline rounded-sm p-md">
               <span className="font-label text-label-sm uppercase text-on-surface-muted block">
-                In-Flight
+                Sending Now
               </span>
               <span className="font-kpi text-headline-md text-on-surface tabular-nums">
                 {queueHealth?.messagesInFlight ?? 0}
@@ -609,7 +644,7 @@ export default function LiveDispatchAuditPage() {
             </div>
             <div className="bg-surface border border-outline rounded-sm p-md">
               <span className="font-label text-label-sm uppercase text-on-surface-muted block">
-                DLQ Messages
+                Failed-Alert Box (DLQ)
               </span>
               <span className="font-kpi text-headline-md text-on-surface tabular-nums">
                 {queueHealth?.dlqMessages ?? 0}
@@ -617,7 +652,7 @@ export default function LiveDispatchAuditPage() {
             </div>
             <div className="bg-surface border border-outline rounded-sm p-md">
               <span className="font-label text-label-sm uppercase text-on-surface-muted block">
-                Worker Processed
+                Alerts Sent
               </span>
               <span className="font-kpi text-headline-md text-on-surface tabular-nums">
                 {queueHealth?.processedCount ?? 0}
@@ -625,7 +660,7 @@ export default function LiveDispatchAuditPage() {
             </div>
             <div className="bg-surface border border-outline rounded-sm p-md">
               <span className="font-label text-label-sm uppercase text-on-surface-muted block">
-                Last Async SNS ID
+                Latest SNS ID
               </span>
               <span className="font-mono text-mono-sm text-on-surface truncate block mt-xs">
                 {queueHealth?.lastAsyncSnsMessageId || "—"}
@@ -634,36 +669,37 @@ export default function LiveDispatchAuditPage() {
           </div>
         </section>
 
-        {/* SHA-256 Hash-Chained Audit Log Table */}
+        {/* Tamper-Proof Audit Log */}
         <section className="flex flex-col gap-md">
           <div className="flex flex-wrap items-center justify-between gap-md">
             <div>
               <h2 className="font-headline text-headline-md text-on-surface">
-                SHA-256 Hash-Chained Audit Ledger &amp; Amazon SNS Stream
+                Tamper-Proof Activity Ledger
               </h2>
               <p className="font-body text-body-sm text-on-surface-muted">
-                Immutable sequential blocks in{" "}
-                <span className="font-mono">WarmHands-Audit</span> linked by{" "}
-                <span className="font-mono">prevHash → eventHash</span>
+                Every event in <span className="font-mono">WarmHands-Audit</span>{" "}
+                is linked by a SHA-256 hash chain so no record can be silently
+                altered.
               </p>
             </div>
             <div className="flex items-center gap-sm">
               <span className="font-mono text-mono-sm text-on-surface-secondary tabular-nums">
-                {dashboard?.auditLogs.length ?? 0} chained blocks
+                {dashboard?.auditLogs.length ?? 0} blocks
               </span>
               <button
                 type="button"
                 disabled={verifying}
                 onClick={handleVerifyIntegrity}
-                className="inline-flex items-center gap-xs px-md py-sm rounded bg-secondary text-on-secondary font-label text-label-md hover:opacity-90 disabled:opacity-50 transition-opacity"
+                title="Recompute every SHA-256 block hash to prove zero tampering"
+                className="inline-flex items-center gap-xs px-md py-sm rounded bg-secondary text-on-secondary font-label text-label-md hover:opacity-90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-opacity"
               >
                 <span className="material-symbols-outlined text-title-md">
                   verified_user
                 </span>
                 <span>
                   {verifying
-                    ? "Verifying SHA-256 Chain..."
-                    : "Verify Ledger Integrity"}
+                    ? "Checking SHA-256 Chain..."
+                    : "Check Log for Tampering"}
                 </span>
               </button>
             </div>
@@ -683,7 +719,7 @@ export default function LiveDispatchAuditPage() {
                 </span>
                 <span className="font-mono text-mono-md font-semibold">
                   {auditVerify.valid
-                    ? `CRYPTOGRAPHIC HASH CHAIN VALID — ${auditVerify.blocksChecked} Blocks Verified (0 Tampering)`
+                    ? `ZERO TAMPERING DETECTED — ${auditVerify.blocksChecked} SHA-256 Blocks Verified`
                     : `CHAIN BROKEN AT SEQ ${auditVerify.brokenAtSeq}`}
                 </span>
               </div>
@@ -693,7 +729,7 @@ export default function LiveDispatchAuditPage() {
             </div>
           )}
 
-          <div className="bg-surface-elevated border border-outline rounded-md overflow-hidden w-full">
+          <div className="bg-surface-elevated border border-outline rounded-md overflow-x-auto w-full">
             <table className="w-full text-left border-collapse">
               <thead className="bg-surface-muted border-b border-outline">
                 <tr>
@@ -797,21 +833,26 @@ export default function LiveDispatchAuditPage() {
           </div>
         </section>
 
-        {/* FinOps & Serverless Unit Economics Panel */}
+        {/* Estimated Cloud Cost Panel */}
         <section className="bg-surface-elevated border border-outline rounded-md p-xl flex flex-col gap-md">
           <div className="flex flex-wrap items-center justify-between gap-md">
-            <div>
-              <h2 className="font-headline text-headline-md text-on-surface">
-                FinOps &amp; Serverless Unit Economics (ap-south-1)
-              </h2>
+            <div className="flex flex-col gap-xs">
+              <div className="flex items-center gap-sm">
+                <h2 className="font-headline text-headline-md text-on-surface">
+                  Estimated Cloud Cost (per 10,000 Donations)
+                </h2>
+                <span className="px-sm py-xs rounded-sm bg-surface-muted border border-outline font-mono text-mono-sm text-on-surface-secondary">
+                  FinOps &middot; ap-south-1
+                </span>
+              </div>
               <p className="font-body text-body-sm text-on-surface-muted">
-                Estimated AWS Mumbai cost per 10,000 verified winter pledges —
-                Estimated Free-Tier vs Post-Free-Tier (zero external API fees)
+                Estimated Free-Tier vs Post-Free-Tier AWS Mumbai cost (zero
+                external API fees)
               </p>
             </div>
-            <div className="flex items-center gap-sm font-mono text-mono-sm">
+            <div className="flex flex-wrap items-center gap-sm font-mono text-mono-sm">
               <span className="px-sm py-xs rounded-sm bg-success-container text-on-success-container">
-                10k Pledges Free-Tier Est: ~$5.25
+                Free-Tier Est: ~$5.25
               </span>
               <span className="px-sm py-xs rounded-sm bg-surface-muted border border-outline text-on-surface">
                 Post-Free-Tier Est: ~$12.28 ($0.0012 / pledge)
@@ -819,7 +860,7 @@ export default function LiveDispatchAuditPage() {
             </div>
           </div>
 
-          <div className="border border-outline rounded-sm overflow-hidden">
+          <div className="border border-outline rounded-sm overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead className="bg-surface-muted border-b border-outline">
                 <tr>
@@ -858,6 +899,13 @@ export default function LiveDispatchAuditPage() {
             </table>
           </div>
         </section>
+
+        <NextStepFooter
+          backHref="/"
+          backLabel="← Back to Live Map"
+          onResetDemo={handleResetDemo}
+          isResetting={resetting}
+        />
       </main>
     </>
   );

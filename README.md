@@ -1,28 +1,28 @@
-# WarmHands (Blanket Run) v2.6
+# WarmHands (Blanket Run)
 
-**Civic-Tech Winter Gear Logistics Command Center** — built 100% on native AWS free-tier services in **`ap-south-1` (Mumbai)** with zero external API keys.
+WarmHands connects surplus winter jackets and blankets from Hyderabad student hostels to the city night shelters that need them most each night. It uses AI photo verification to block fake or duplicate donations, prevents two volunteers from accidentally claiming the same pickup batch, and lets shelter wardens confirm deliveries via a multilingual mobile QR handoff.
 
-- **Live Web App (AWS Amplify Hosting):** https://main.d3rg44erd9tgz9.amplifyapp.com
-- **Live HTTP API Gateway v2:** `https://aowl5pqomf.execute-api.ap-south-1.amazonaws.com`
-- **AWS Region:** `ap-south-1` (Mumbai)
-
----
-
-## 2-Minute Judge Quick-Test Path
-
-1. **Reset Demo State (`/`):** Open https://main.d3rg44erd9tgz9.amplifyapp.com and click **Reset Demo State** in the top bar (or verify 5 `OPEN` Hyderabad shelters are displayed).
-2. **Weather & Geospatial Triage (`/`):** Toggle between **`Hyderabad Tonight: <low>°C (Now <cur>°C)`** and **`Simulated Cold Snap: 9°C`** to watch shelter urgency scores and OpenStreetMap Leaflet markers recompute live via Open-Meteo + Haversine weighting.
-3. **Computer Vision Guardrails (`/intake`):** Click **Test Invalid Item Guardrail (422)** to prove real Amazon Rekognition rejects non-winter items (`UNSUPPORTED_ITEM`), then upload a winter jacket/blanket JPEG/PNG to see **SVG bounding boxes**, **`AUTO_VERIFIED`** gating, and **`409 DUPLICATE_PHOTO`** on re-upload.
-4. **ACID Concurrency & 25-Thread Benchmark (`/race-lab`):** Click **Run 25-Thread Stress Test** to observe `1× 200 OK`, `24× 409 Conflict`, `0` oversold items, and `p50/p95/p99` DynamoDB `TransactWriteItems` latency.
-5. **Async SQS Pipeline, Reroute Optimizer, QR Handoff & Hash Chain (`/dispatch`):**
-   - Click **Simulate Mid-Route Shelter Spike** to inspect `candidatesRanked[]` and `newUrgency > oldUrgency`.
-   - Scan the **Shelter Warden QR Handoff** (or click **Open Mobile View**) to confirm delivery in **English | తెలుగు | हिन्दी** protected by `HMAC-SHA256`.
-   - Click **Verify Ledger Integrity** to cryptographically validate the SHA-256 chain in `WarmHands-Audit`, and click **Test DLQ Resilience** to observe SQS poison-pill redrive.
-   - Click **Reset Demo State** on `/` afterward if re-running from a clean slate.
+- **Open Live App (No Login Required):** https://main.d3rg44erd9tgz9.amplifyapp.com
+- **Live Backend API (`ap-south-1`):** `https://aowl5pqomf.execute-api.ap-south-1.amazonaws.com`
 
 ---
 
-## Architecture Diagram (`ap-south-1`)
+## Try It in 60 Seconds
+
+| Step | Page | Click This | What You'll See |
+|---|---|---|---|
+| **1** | **1. Live Map** (`/`) | `Pretend It's 9°C Tonight` (or any shelter circle) | Hyderabad shelters re-score live on the OpenStreetMap map as overnight temperatures drop |
+| **2** | **2. Donate Gear** (`/intake`) | `Try Fake Item (Coffee Cup)` then `Donate & Verify Item` | AI blocks the coffee cup (`HTTP 422`), draws bounding boxes on a real jacket, and rejects duplicate photos (`HTTP 409`) |
+| **3** | **3. Double-Claim Test** (`/race-lab`) | `Test 25 People Clicking at Once` | Exactly `1` volunteer claims the batch while `24` competing requests are safely blocked (`0` double-bookings) |
+| **4** | **4. Delivery & QR** (`/dispatch`) | `Simulate Emergency Surge (Reroute)` & scan the QR code | Route recalculates with a ranked breakdown, tamper-check validates SHA-256 logs, and `/handoff/` confirms delivery in **English / తెలుగు / हिन्दी** |
+
+> Safe public sandbox: click anything you like and hit **Reset Demo** in the top bar anytime to restore all 5 shelters to clean demo inventory.
+
+---
+
+## Technical Architecture & Proof
+
+### Serverless Architecture (`ap-south-1` Mumbai · Zero External API Keys)
 
 ```mermaid
 flowchart LR
@@ -43,12 +43,12 @@ flowchart LR
 
 ---
 
-## Deployed AWS Resources (`ap-south-1`)
+### Deployed AWS Resources (`ap-south-1`)
 
 | Resource | Identifier / ARN | Purpose |
 |---|---|---|
 | **AWS Amplify Hosting** | `d3rg44erd9tgz9` (`https://main.d3rg44erd9tgz9.amplifyapp.com`) | Static Next.js export with HTTP `200` on all 5 routes |
-| **HTTP API Gateway v2** | `https://aowl5pqomf.execute-api.ap-south-1.amazonaws.com` | Public CORS API (`Idempotency-Key`, `/handoff`, `/queue-health`) |
+| **HTTP API Gateway v2** | `https://aowl5pqomf.execute-api.ap-south-1.amazonaws.com` | Public CORS API (`Idempotency-Key`, `/handoff`, `/queue-health`, `/queue-purge`) |
 | **API Lambda** | `arn:aws:lambda:ap-south-1:677132534042:function:warmhands-api` | Weather triage, CV guardrails, ACID `TransactWriteItems`, HMAC QR, stress test |
 | **SQS Main Queue** | `arn:aws:sqs:ap-south-1:677132534042:warmhands-dispatch-queue` | Decoupled async event buffer (`VisibilityTimeout=10s`, `maxReceiveCount=3`) |
 | **SQS Dead-Letter Queue** | `arn:aws:sqs:ap-south-1:677132534042:warmhands-dispatch-dlq` | Isolates failed/poison-pill notifications for inspection |
@@ -59,7 +59,7 @@ flowchart LR
 
 ---
 
-## FinOps & Serverless Unit Economics (`ap-south-1` per 10,000 Pledges)
+### FinOps & Serverless Unit Economics (`ap-south-1` per 10,000 Pledges)
 
 > *Estimates compare AWS Free-Tier allowances vs Post-Free-Tier on-demand pricing in Mumbai (`ap-south-1`).*
 
@@ -71,12 +71,12 @@ flowchart LR
 | **Amazon Rekognition** | 10,000 `DetectLabels` calls (`$0.001`/img) | `$5.00` (5k free/mo) | `$10.00` |
 | **Amazon DynamoDB** | On-Demand `TransactWriteItems` (2x WCU) + Reads | `$0.00` (25 WCU/RCU eq.) | `$0.18` |
 | **SQS + DLQ & SNS** | 30,000 SQS msgs + 20,000 SNS alerts | `$0.00` (1M free) | `$0.02` |
-| **AWS Amplify Hosting** | Static export (~380 KB) + 10 GB egress | `$0.00` (15 GB/mo) | `$1.50` |
+| **AWS Amplify Hosting** | Static export (~395 KB) + 10 GB egress | `$0.00` (15 GB/mo) | `$1.50` |
 | **Total (10,000 Pledges)** | **Full Serverless Stack** | **`~$5.25`** | **`~$12.28` (`$0.0012/pledge`)** |
 
 ---
 
-## Automated `pytest` Verification Summary
+### Automated `pytest` Verification Summary
 
 Executed `backend/.venv/Scripts/python.exe -m pytest backend/tests/test_warmhands_suite.py -v` against live `ap-south-1`: **8 passed in 14.16s**:
 
@@ -93,7 +93,7 @@ Executed `backend/.venv/Scripts/python.exe -m pytest backend/tests/test_warmhand
 
 ---
 
-## Local Setup
+### Local Setup
 
 ```powershell
 python -m venv backend\.venv

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, ChangeEvent } from "react";
 import { TopBar } from "@/components/TopBar";
+import { NextStepFooter, PageIntroBanner } from "@/components/PageHelpers";
 import {
   BoundingBox,
   createPledge,
@@ -52,6 +53,7 @@ export default function DonorIntakePage() {
   const [step1Done, setStep1Done] = useState(false);
   const [step2Done, setStep2Done] = useState(false);
   const [step3Done, setStep3Done] = useState(false);
+  const [showRawJson, setShowRawJson] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [guardrailRejection, setGuardrailRejection] = useState<{
     httpStatus: number;
@@ -206,6 +208,26 @@ export default function DonorIntakePage() {
     }
   };
 
+  const humanSummary = (() => {
+    if (guardrailRejection) {
+      if (guardrailRejection.code === "DUPLICATE_PHOTO") {
+        return `Blocked! That exact photo was already submitted (${guardrailRejection.originalPledgeId || "earlier pledge"}).`;
+      }
+      const seenLabel =
+        guardrailRejection.detectedLabels?.[0]?.name?.toLowerCase() ||
+        "coffee cup";
+      return `Blocked! The AI saw a ${seenLabel} instead of winter clothes, so nothing was saved.`;
+    }
+    if (createdPledge) {
+      if (createdPledge.gradingSource === "text-heuristic") {
+        return `Saved! Graded ${createdPledge.warmthGrade} from your notes (no photo attached) and matched to ${createdPledge.recommendedShelter}.`;
+      }
+      const pct = Math.round(Number(createdPledge.confidence || 0) * 100);
+      return `Approved! The AI spotted ${createdPledge.itemType} (${pct}%) and matched it to ${createdPledge.recommendedShelter}.`;
+    }
+    return null;
+  })();
+
   return (
     <>
       <TopBar
@@ -214,20 +236,23 @@ export default function DonorIntakePage() {
         lastLatencyMs={syncLatencyMs}
       />
 
-      <main className="flex-1 w-full max-w-[1440px] mx-auto px-xl py-xl flex flex-col gap-xl">
+      <main className="flex-1 w-full max-w-[1440px] mx-auto px-xl py-xl flex flex-col gap-lg">
+        <PageIntroBanner
+          purpose="Upload a winter jacket or blanket photo — AI verifies it and blocks fakes or repeats."
+          tryThis="Try Fake Item (Coffee Cup) or upload your own jacket photo."
+        />
+
         <div className="flex flex-wrap items-center justify-between gap-md">
           <div>
             <h1 className="font-headline text-headline-lg text-on-surface">
-              Donor Pledge Portal — Amazon Rekognition CV &amp; Fraud Guardrails
+              2. Donate Winter Gear &amp; AI Photo Check
             </h1>
             <p className="font-body text-body-md text-on-surface-secondary">
-              Uploads photos via S3 Presigned PUT, extracts Rekognition bounding
-              boxes, rejects non-winter items (422) &amp; SHA-256 duplicate
-              photos (409), and triages across{" "}
+              Photos are checked by Amazon Rekognition across{" "}
               {openShelterCount !== null
                 ? `${openShelterCount} open Hyderabad shelters`
                 : "Hyderabad shelters"}
-              .
+              . Non-winter items and duplicate photos are automatically blocked.
             </p>
           </div>
           <div className="flex items-center gap-sm">
@@ -235,15 +260,19 @@ export default function DonorIntakePage() {
               type="button"
               disabled={testingGuardrail || submitting}
               onClick={handleTestInvalidGuardrail}
-              className="inline-flex items-center gap-xs px-md py-sm rounded bg-error-container border border-error text-on-error-container font-label text-label-md hover:opacity-90 disabled:opacity-60 transition-opacity"
+              title="Tests what happens if someone uploads a coffee cup instead of winter clothes"
+              className="inline-flex items-center gap-xs px-md py-sm rounded bg-error-container border border-error text-on-error-container font-label text-label-md hover:opacity-90 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error transition-opacity"
             >
               <span className="material-symbols-outlined text-title-md">
                 gpp_maybe
               </span>
               <span>
                 {testingGuardrail
-                  ? "Testing Rekognition 422..."
-                  : "Test Invalid Item Guardrail (422)"}
+                  ? "Checking Coffee Cup..."
+                  : "Try Fake Item (Coffee Cup)"}
+              </span>
+              <span className="ml-xs px-xs py-0.5 rounded-sm bg-surface-elevated/80 font-mono text-[10px]">
+                HTTP 422
               </span>
             </button>
           </div>
@@ -271,15 +300,16 @@ export default function DonorIntakePage() {
                 <span className="material-symbols-outlined text-on-error-container text-title-md">
                   block
                 </span>
-                <span className="font-mono text-mono-md text-on-error-container font-semibold">
-                  HTTP {guardrailRejection.httpStatus} — {guardrailRejection.code}
+                <span className="font-title text-title-md text-on-error-container">
+                  {humanSummary}
                 </span>
               </div>
-              <span className="font-mono text-mono-sm text-on-error-container">
-                0 DynamoDB Writes Applied
+              <span className="font-mono text-mono-sm text-on-error-container shrink-0">
+                HTTP {guardrailRejection.httpStatus} &middot;{" "}
+                {guardrailRejection.code}
               </span>
             </div>
-            <p className="font-body text-body-md text-on-error-container">
+            <p className="font-body text-body-sm text-on-error-container">
               {guardrailRejection.message}
               {guardrailRejection.originalPledgeId
                 ? ` Original Pledge: ${guardrailRejection.originalPledgeId}`
@@ -306,10 +336,10 @@ export default function DonorIntakePage() {
           <div className="lg:col-span-6 bg-surface-elevated border border-outline rounded-md p-xl flex flex-col gap-lg">
             <div className="flex items-center justify-between gap-md">
               <h2 className="font-title text-title-md text-on-surface">
-                1. Garment Photo, Bounding Boxes &amp; Donor Details
+                1. Garment Photo &amp; Donor Details
               </h2>
               <span className="font-mono text-mono-sm text-on-surface-muted">
-                SHA-256 Dedupe • JPEG / PNG
+                SHA-256 Dedupe &middot; JPEG / PNG
               </span>
             </div>
 
@@ -369,12 +399,11 @@ export default function DonorIntakePage() {
                 <p className="font-title text-title-md text-on-surface">
                   {selectedFile
                     ? selectedFile.name
-                    : "No photo attached (Image-Optional Triage Ready)"}
+                    : "No photo attached (notes-only check still works)"}
                 </p>
                 <p className="font-body text-body-sm text-on-surface-muted">
-                  Attach a winter jacket/blanket photo for Rekognition bounding
-                  boxes &amp; 80% auto-verification, or test non-winter/duplicate
-                  rejection gates.
+                  Attach a winter jacket or blanket photo for live AI bounding
+                  boxes, or submit directly with notes below.
                 </p>
               </div>
               <div className="flex items-center gap-sm">
@@ -382,7 +411,7 @@ export default function DonorIntakePage() {
                   <span className="material-symbols-outlined text-title-md">
                     upload_file
                   </span>
-                  <span>Browse JPEG / PNG</span>
+                  <span>Choose Photo (JPEG / PNG)</span>
                   <input
                     type="file"
                     accept="image/jpeg,image/png"
@@ -457,7 +486,7 @@ export default function DonorIntakePage() {
                   htmlFor="hostel-zone"
                   className="font-label text-label-md text-on-surface"
                 >
-                  Hostel Zone
+                  Pickup Hostel
                 </label>
                 <select
                   id="hostel-zone"
@@ -480,7 +509,7 @@ export default function DonorIntakePage() {
                   htmlFor="item-category"
                   className="font-label text-label-md text-on-surface"
                 >
-                  Garment Category
+                  Garment Type
                 </label>
                 <input
                   id="item-category"
@@ -516,7 +545,7 @@ export default function DonorIntakePage() {
                 htmlFor="condition-notes"
                 className="font-label text-label-md text-on-surface"
               >
-                Condition &amp; Insulation Notes
+                Condition Notes
               </label>
               <textarea
                 id="condition-notes"
@@ -528,12 +557,12 @@ export default function DonorIntakePage() {
             </div>
           </div>
 
-          {/* Right Pane: Live AWS Pipeline Inspector */}
+          {/* Right Pane: AI Inspection Result */}
           <div className="lg:col-span-6 bg-surface-elevated border border-outline rounded-md p-xl flex flex-col justify-between gap-lg">
             <div className="flex flex-col gap-lg">
               <div className="flex items-center justify-between gap-md">
                 <h2 className="font-title text-title-md text-on-surface">
-                  2. Live AWS Pipeline Inspector
+                  2. Live AI Verification Result
                 </h2>
                 <span className="font-mono text-mono-sm text-on-success-container bg-success-container px-sm py-xs rounded-sm tabular-nums">
                   {latencyMs !== null ? `Total: ${latencyMs}ms` : "Ready"}
@@ -553,7 +582,10 @@ export default function DonorIntakePage() {
                     {step1Done ? "check_circle" : "cloud_upload"}
                   </span>
                   <span>
-                    1. {selectedFile ? "S3 + SHA-256" : "Text Heuristic (no photo)"}
+                    1.{" "}
+                    {selectedFile
+                      ? "S3 + SHA-256"
+                      : "Text Heuristic (no photo)"}
                   </span>
                 </div>
                 <span className="material-symbols-outlined text-on-surface-muted text-title-md">
@@ -575,7 +607,7 @@ export default function DonorIntakePage() {
                       ? "check_circle"
                       : "visibility"}
                   </span>
-                  <span>2. Rekognition Gate</span>
+                  <span>2. AI Photo Gate</span>
                 </div>
                 <span className="material-symbols-outlined text-on-surface-muted text-title-md">
                   arrow_forward
@@ -590,9 +622,27 @@ export default function DonorIntakePage() {
                   <span className="material-symbols-outlined text-title-md">
                     {step3Done ? "check_circle" : "schedule"}
                   </span>
-                  <span>3. ACID Audit + SNS</span>
+                  <span>3. Saved &amp; Matched</span>
                 </div>
               </div>
+
+              {/* Bold Plain-English Summary */}
+              {createdPledge && humanSummary && (
+                <div className="bg-success-container border border-success rounded-md p-md flex flex-col gap-xs">
+                  <div className="flex items-center justify-between gap-sm">
+                    <span className="font-title text-title-md text-on-success-container">
+                      {humanSummary}
+                    </span>
+                    <span className="font-mono text-mono-sm text-on-success-container shrink-0">
+                      201 OK
+                    </span>
+                  </div>
+                  <span className="font-mono text-mono-sm text-on-success-container">
+                    ID: {createdPledge.pledgeId} &middot;{" "}
+                    {createdPledge.warmthGrade}
+                  </span>
+                </div>
+              )}
 
               {/* Confidence-Gated Triage Status + Detected Labels */}
               {createdPledge && (
@@ -615,7 +665,7 @@ export default function DonorIntakePage() {
                   {boundingBoxes.length > 0 && (
                     <span className="px-sm py-xs rounded-sm bg-primary-container text-on-primary-container font-mono text-mono-sm">
                       {boundingBoxes.length} Bounding{" "}
-                      {boundingBoxes.length === 1 ? "Box" : "Boxes"} Rendered
+                      {boundingBoxes.length === 1 ? "Box" : "Boxes"} Drawn
                     </span>
                   )}
                 </div>
@@ -625,7 +675,7 @@ export default function DonorIntakePage() {
                 createdPledge.detectedLabels.length > 0 && (
                   <div className="flex flex-col gap-xs">
                     <span className="font-label text-label-sm uppercase text-on-surface-secondary">
-                      Amazon Rekognition DetectLabels Output
+                      What Amazon Rekognition Detected
                     </span>
                     <div className="flex flex-wrap gap-xs">
                       {createdPledge.detectedLabels.map((lbl) => (
@@ -640,106 +690,112 @@ export default function DonorIntakePage() {
                   </div>
                 )}
 
-              {/* Structured JSON Output Preview Box */}
-              <div className="flex flex-col gap-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-label text-label-md text-on-surface">
-                    Thermal Triage Structured JSON Output
+              {!createdPledge && !guardrailRejection && (
+                <div className="bg-surface border border-outline rounded-md p-lg flex flex-col gap-xs">
+                  <span className="font-title text-title-md text-on-surface">
+                    Ready to verify your donation
                   </span>
-                  <span className="font-mono text-mono-sm text-on-surface-muted">
+                  <p className="font-body text-body-sm text-on-surface-secondary">
+                    Click <strong>Donate &amp; Verify Item</strong> below to
+                    grade warmth and match to the highest-priority shelter, or
+                    click <strong>Try Fake Item (Coffee Cup)</strong> above to
+                    watch the AI guardrail block non-winter items.
+                  </p>
+                </div>
+              )}
+
+              {/* Collapsible Raw Technical JSON (closed by default) */}
+              <div className="flex flex-col gap-xs border-t border-outline pt-md">
+                <button
+                  type="button"
+                  onClick={() => setShowRawJson((v) => !v)}
+                  aria-expanded={showRawJson}
+                  className="inline-flex items-center justify-between w-full text-left font-mono text-mono-sm text-on-surface-secondary hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm py-xs"
+                >
+                  <span>
+                    {showRawJson ? "▼" : "▶"} View Technical JSON (API Output)
+                  </span>
+                  <span className="text-on-surface-muted">
                     {guardrailRejection
-                      ? `HTTP ${guardrailRejection.httpStatus} BLOCKED`
+                      ? `HTTP ${guardrailRejection.httpStatus}`
                       : createdPledge
                       ? "HTTP 201 CREATED"
                       : "PREVIEW"}
                   </span>
-                </div>
-                <pre className="bg-code-surface text-on-code-surface rounded-md p-lg font-mono text-mono-md overflow-x-auto leading-relaxed max-h-[340px]">
-                  <code>
-                    {JSON.stringify(
-                      guardrailRejection
-                        ? guardrailRejection
-                        : createdPledge
-                        ? {
-                            pledgeId: createdPledge.pledgeId,
-                            status: createdPledge.status,
-                            hostelZone: createdPledge.hostelZone,
-                            itemType: createdPledge.itemType,
-                            quantity: createdPledge.quantity,
-                            warmthGrade: createdPledge.warmthGrade,
-                            thermalScore: createdPledge.thermalScore,
-                            confidence: Number(
-                              Number(createdPledge.confidence || 0).toFixed(2)
-                            ),
-                            confidencePct: `${Math.round(
-                              Number(createdPledge.confidence || 0) * 100
-                            )}%`,
-                            topWinterConfidence:
-                              createdPledge.topWinterConfidence,
-                            boundingBoxCount: boundingBoxes.length,
-                            recommendedShelter:
-                              createdPledge.recommendedShelter,
-                            gradingSource:
-                              createdPledge.gradingSource ||
-                              (createdPledge.s3Key
-                                ? "amazon-rekognition"
-                                : "text-heuristic"),
-                            photoHash: createdPledge.photoHash || null,
-                            s3Key: createdPledge.s3Key || null,
-                          }
-                        : {
-                            status: "READY_TO_SUBMIT",
-                            donorName,
-                            hostelZone,
-                            itemCategory,
-                            quantity,
-                            photoAttached: Boolean(selectedFile),
-                          },
-                      null,
-                      2
-                    )}
-                  </code>
-                </pre>
+                </button>
+                {showRawJson && (
+                  <pre className="bg-code-surface text-on-code-surface rounded-md p-lg font-mono text-mono-md overflow-x-auto leading-relaxed max-h-[300px]">
+                    <code>
+                      {JSON.stringify(
+                        guardrailRejection
+                          ? guardrailRejection
+                          : createdPledge
+                          ? {
+                              pledgeId: createdPledge.pledgeId,
+                              status: createdPledge.status,
+                              hostelZone: createdPledge.hostelZone,
+                              itemType: createdPledge.itemType,
+                              quantity: createdPledge.quantity,
+                              warmthGrade: createdPledge.warmthGrade,
+                              thermalScore: createdPledge.thermalScore,
+                              confidence: Number(
+                                Number(createdPledge.confidence || 0).toFixed(2)
+                              ),
+                              confidencePct: `${Math.round(
+                                Number(createdPledge.confidence || 0) * 100
+                              )}%`,
+                              topWinterConfidence:
+                                createdPledge.topWinterConfidence,
+                              boundingBoxCount: boundingBoxes.length,
+                              recommendedShelter:
+                                createdPledge.recommendedShelter,
+                              gradingSource:
+                                createdPledge.gradingSource ||
+                                (createdPledge.s3Key
+                                  ? "amazon-rekognition"
+                                  : "text-heuristic"),
+                              photoHash: createdPledge.photoHash || null,
+                              s3Key: createdPledge.s3Key || null,
+                            }
+                          : {
+                              status: "READY_TO_SUBMIT",
+                              donorName,
+                              hostelZone,
+                              itemCategory,
+                              quantity,
+                              photoAttached: Boolean(selectedFile),
+                            },
+                        null,
+                        2
+                      )}
+                    </code>
+                  </pre>
+                )}
               </div>
-
-              {createdPledge && (
-                <div className="bg-success-container border border-success rounded-md p-md flex items-center justify-between gap-md">
-                  <div className="flex items-center gap-sm">
-                    <span className="material-symbols-outlined text-on-success-container text-title-md">
-                      verified
-                    </span>
-                    <span className="font-body text-body-sm text-on-success-container">
-                      Committed {createdPledge.pledgeId} (
-                      {createdPledge.warmthGrade}, {createdPledge.status}) &amp;
-                      triaged to {createdPledge.recommendedShelter}.
-                    </span>
-                  </div>
-                  <span className="font-mono text-mono-sm text-on-success-container">
-                    201 OK
-                  </span>
-                </div>
-              )}
             </div>
 
             <footer className="pt-lg border-t border-outline flex items-center justify-between gap-md">
               <span className="font-mono text-mono-sm text-on-surface-muted">
-                Table: WarmHands-Pledges + Audit Chain
+                Saved to WarmHands-Pledges &middot; ap-south-1
               </span>
               <button
                 type="button"
                 disabled={submitting || testingGuardrail}
                 onClick={handleCommitPledge}
-                className="inline-flex items-center justify-center gap-sm px-lg py-sm rounded bg-primary text-on-primary font-label text-label-md hover:opacity-90 disabled:opacity-60 transition-opacity"
+                className="inline-flex items-center justify-center gap-sm px-lg py-sm rounded bg-primary text-on-primary font-label text-label-md hover:opacity-90 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary transition-opacity"
               >
                 <span>
-                  {submitting
-                    ? "Running AWS Pipeline..."
-                    : "Upload & Commit Pledge to DynamoDB"}
+                  {submitting ? "Verifying..." : "Donate & Verify Item"}
                 </span>
               </button>
             </footer>
           </div>
         </section>
+
+        <NextStepFooter
+          nextHref="/race-lab"
+          nextLabel="Next Step: 3. Double-Claim Test →"
+        />
       </main>
     </>
   );

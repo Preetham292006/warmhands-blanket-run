@@ -12,6 +12,7 @@ const COPY: Record<
   {
     title: string;
     subtitlePrefix: string;
+    introLine: string;
     shelterLabel: string;
     wardenLabel: string;
     routeLabel: string;
@@ -30,6 +31,7 @@ const COPY: Record<
   en: {
     title: "Shelter Warden Delivery Handoff",
     subtitlePrefix: "HMAC-SHA256 verified batch confirmation",
+    introLine: "No app install needed — tap Confirm Delivery below to notify the team live.",
     shelterLabel: "Destination Shelter",
     wardenLabel: "Shelter Warden",
     routeLabel: "Dispatch Route",
@@ -47,6 +49,7 @@ const COPY: Record<
   te: {
     title: "షెల్టర్ వార్డెన్ డెలివరీ నిర్ధారణ",
     subtitlePrefix: "HMAC-SHA256 ధృవీకరించబడిన బ్యాచ్ నిర్ధారణ",
+    introLine: "యాప్ ఇన్‌స్టాల్ అవసరం లేదు — లైవ్ నోటిఫికేషన్ కోసం క్రింద ఉన్న బటన్ నొక్కండి.",
     shelterLabel: "గమ్యస్థాన షెల్టర్",
     wardenLabel: "షెల్టర్ వార్డెన్",
     routeLabel: "రవాణా మార్గం",
@@ -64,6 +67,7 @@ const COPY: Record<
   hi: {
     title: "शेल्टर वार्डन डिलीवरी पुष्टि",
     subtitlePrefix: "HMAC-SHA256 सत्यापित बैच पुष्टि",
+    introLine: "किसी ऐप की जरूरत नहीं — टीम को लाइव सूचित करने के लिए नीचे Confirm Delivery दबाएं।",
     shelterLabel: "गंतव्य आश्रय स्थल",
     wardenLabel: "शेल्टर वार्डन",
     routeLabel: "डिस्पैच मार्ग",
@@ -190,8 +194,11 @@ function HandoffContent() {
             {t.title}
           </h1>
           <p className="font-mono text-mono-sm text-on-surface-muted">
-            {t.subtitlePrefix} •{" "}
+            {t.subtitlePrefix} &bull;{" "}
             <span className="whitespace-nowrap">ap-south-1</span>
+          </p>
+          <p className="font-body text-body-sm text-on-surface-secondary">
+            {t.introLine}
           </p>
         </div>
 
