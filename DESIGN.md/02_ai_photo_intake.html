@@ -1,0 +1,361 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WarmHands — 02 AI Photo Intake</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#F8F9FA',
+        'surface-elevated': '#FFFFFF',
+        'surface-muted': '#F1F5F9',
+        'on-surface': '#0F172A',
+        'on-surface-secondary': '#475569',
+        'on-surface-muted': '#627188',
+        'outline': '#E2E8F0',
+        'outline-strong': '#CBD5E1',
+        'primary': '#D95D39',
+        'on-primary': '#1F0700',
+        'primary-container': '#FFEDE8',
+        'on-primary-container': '#601500',
+        'secondary': '#0F172A',
+        'on-secondary': '#FFFFFF',
+        'success': '#059669',
+        'on-success': '#1C1C1C',
+        'success-container': '#ECFDF5',
+        'on-success-container': '#003825',
+        'warning': '#D97706',
+        'on-warning': '#1F0D00',
+        'warning-container': '#FFFBEB',
+        'on-warning-container': '#4D2600',
+        'error': '#DC2626',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEF2F2',
+        'on-error-container': '#690005',
+        'code-surface': '#0F172A',
+        'on-code-surface': '#F8FAFC',
+        'code-muted': '#94A3B8',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '10px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+        'topbar': '56px',
+      },
+      fontFamily: {
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'kpi': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.4px', fontWeight: '600' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'kpi-value': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'body-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '600' }],
+        'mono-md': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'panel-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'panel-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'panel-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- Persistent Top Command Bar (56px) -->
+    <header class="h-topbar bg-surface-elevated border-b border-outline px-xl flex items-center justify-between gap-lg sticky top-0 z-30">
+      <div class="flex items-center gap-md shrink-0">
+        <a href="../command-overview/CommandOverview.html" class="flex items-center gap-sm focus-visible:outline-none">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="2" y="2" width="20" height="20" rx="4" fill="#0F172A"></rect>
+            <path d="M7 13.5L12 8.5L17 13.5" stroke="#D95D39" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>
+            <path d="M9 16.5H15" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"></path>
+          </svg>
+          <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface">WarmHands</span>
+        </a>
+        <span class="h-4 w-px bg-outline" aria-hidden="true"></span>
+        <div class="inline-flex items-center gap-xs px-sm py-xs rounded-sm bg-surface-muted border border-outline">
+          <span data-component-id="badge-dot" data-component-type="badge" data-component-variant="dot" role="status" aria-label="ap-south-1 live" class="inline-flex h-2 w-2 rounded-full bg-success animate-pulse"></span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface tabular-nums">ap-south-1 (Mumbai)</span>
+        </div>
+      </div>
+
+      <nav aria-label="Console views" class="flex items-center gap-lg h-full">
+        <a href="../command-overview/CommandOverview.html" class="h-full inline-flex items-center border-b-2 border-transparent text-on-surface-muted hover:text-on-surface font-label text-label-md transition-colors duration-state-change ease-state-change">
+          <span data-design-text-token="label-md">01 Command Overview</span>
+        </a>
+        <a href="../ai-photo-intake/AIPhotoIntake.html" aria-current="page" class="h-full inline-flex items-center border-b-2 border-primary text-on-surface font-label text-label-md">
+          <span data-design-text-token="label-md">02 AI Photo Intake</span>
+        </a>
+        <a href="../atomic-batch-race-lab/AtomicBatchRaceLab.html" class="h-full inline-flex items-center border-b-2 border-transparent text-on-surface-muted hover:text-on-surface font-label text-label-md transition-colors duration-state-change ease-state-change">
+          <span data-design-text-token="label-md">03 Atomic Batch &amp; Race Lab</span>
+        </a>
+        <a href="../live-dispatch-sns/LiveDispatchSNS.html" class="h-full inline-flex items-center border-b-2 border-transparent text-on-surface-muted hover:text-on-surface font-label text-label-md transition-colors duration-state-change ease-state-change">
+          <span data-design-text-token="label-md">04 Live Dispatch &amp; SNS</span>
+        </a>
+      </nav>
+
+      <div class="flex items-center gap-sm shrink-0">
+        <!-- COMPONENT: button-primary -->
+        <button id="demo-walkthrough-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center gap-sm px-lg py-sm rounded bg-primary text-on-primary font-label text-label-md hover:opacity-90 transition-opacity duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">play_arrow</span>
+          <span data-design-text-token="label-md">Run 30s Demo Walkthrough</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 w-full max-w-[1440px] mx-auto px-xl py-xl flex flex-col gap-xl">
+      <div class="flex items-center justify-between gap-md">
+        <div>
+          <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-on-surface">AI Photo Intake — Amazon Bedrock / Strands Vision Pipeline</h1>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-secondary">Upload or select a winter garment photo to extract structured warmth attributes via Amazon Bedrock Nova Lite.</p>
+        </div>
+        <span data-design-text-token="mono-sm" class="px-sm py-xs rounded-sm bg-surface-elevated border border-outline font-mono text-mono-sm text-on-surface-secondary">Model: amazon.nova-lite-v1:0</span>
+      </div>
+
+      <section class="grid grid-cols-12 gap-xl items-stretch">
+        <!-- Left Pane: Dropzone, Hostel Zone Dropdown, Quick-Test Sample Thumbnails -->
+        <div class="col-span-6 bg-surface-elevated border border-outline rounded-md p-xl flex flex-col gap-lg">
+          <div class="flex items-center justify-between gap-md">
+            <h2 data-design-text-token="title-md" class="font-title text-title-md text-on-surface">1. Garment Photo &amp; Hostel Origin</h2>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted">Max 8 MB • JPEG / PNG</span>
+          </div>
+
+          <!-- Architectural Dropzone -->
+          <div class="border border-dashed border-outline-strong rounded-md bg-surface p-xl flex flex-col items-center justify-center gap-md text-center">
+            <img id="active-preview-img" src="https://lh3.googleusercontent.com/aida/ALJJyrCtICgWRcplRTiSmjSGJwhAZ9Y0lJ8HAy_BAFo38JSdjD6NPMdONy4IJds5vKBVzAtjBbOUCHwD-q84uZI7LyVC48LbWZoxlHRu77fcQET1uX0gG2FRgr_GkJFEV5WBjKY5BiTwKoQz5AHhANtMv-Kt4zb82hIQeikACK29P8N5rILj0M26OKx7Zcj0mN34Q9f2WISneKAyQjLY7IWHBaIFwZu1jd0hlHnRZCu_v4KD0CSrQQso4F4cco2mQ_FlWUY" alt="Selected winter garment preview" class="w-28 h-28 rounded-md object-cover border border-outline">
+            <div class="flex flex-col gap-xs">
+              <p id="active-file-label" data-design-text-token="title-md" class="font-title text-title-md text-on-surface">heavy_quilted_jacket_01.jpg</p>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-muted">Drop a winter jacket or blanket photo here, or select a quick-test sample below</p>
+            </div>
+            <label class="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-elevated border border-outline text-on-surface font-label text-label-md hover:bg-surface-muted cursor-pointer transition-colors duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">upload_file</span>
+              <span data-design-text-token="label-md">Browse Local Image</span>
+              <input id="file-upload-input" type="file" accept="image/*" class="sr-only">
+            </label>
+          </div>
+
+          <!-- Hostel Zone Dropdown -->
+          <div class="flex flex-col gap-xs">
+            <label for="hostel-zone-select" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Hostel Zone</label>
+            <select id="hostel-zone-select" class="w-full rounded bg-surface-elevated border border-outline text-on-surface font-body text-body-md px-md py-sm focus:border-primary focus:ring-0">
+              <option value="Hostel-B">Hostel-B (MVSR Engineering Campus)</option>
+              <option value="Hostel-A">Hostel-A (North Wing)</option>
+              <option value="Hostel-C">Hostel-C (PG Annex)</option>
+            </select>
+          </div>
+
+          <!-- Quick-Test Sample Garment Thumbnails -->
+          <div class="flex flex-col gap-sm">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Quick-Test Sample Garments</span>
+            <div class="grid grid-cols-3 gap-md">
+              <button type="button" data-sample="jacket" class="sample-card text-left bg-surface border border-primary rounded-md p-sm flex flex-col gap-xs transition-colors duration-state-change ease-state-change">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrCtICgWRcplRTiSmjSGJwhAZ9Y0lJ8HAy_BAFo38JSdjD6NPMdONy4IJds5vKBVzAtjBbOUCHwD-q84uZI7LyVC48LbWZoxlHRu77fcQET1uX0gG2FRgr_GkJFEV5WBjKY5BiTwKoQz5AHhANtMv-Kt4zb82hIQeikACK29P8N5rILj0M26OKx7Zcj0mN34Q9f2WISneKAyQjLY7IWHBaIFwZu1jd0hlHnRZCu_v4KD0CSrQQso4F4cco2mQ_FlWUY" alt="Heavy Jacket" class="w-full h-20 rounded-sm object-cover border border-outline">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface">Heavy Jacket</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted">Size L • 0.98</span>
+              </button>
+
+              <button type="button" data-sample="blanket" class="sample-card text-left bg-surface-elevated border border-outline hover:border-outline-strong rounded-md p-sm flex flex-col gap-xs transition-colors duration-state-change ease-state-change">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrC8x0N_n-B9Nxr4JElM7MTduJcMNPewbEQRZnyLD_vz1flz7XpOoyl5CSqs0kl7CbAN0RbJt5lcg5Plk82dywC8kjtcbAfomU1xYKRwkOZk6L5bFZ6ZSrImd4reP7xXGXrgstd8BaUfncik3fvVR79pzlpfx3rUYoFPRRFf2L82wS7VAWaHh7ESjatwu1uuLSciWdG34W91OUt-6ZKQ_xvTsDHnIDW-k0pxZEh7Mr6pu0_8RJBlzE1qrG3kD7ZfOg" alt="Wool Blanket" class="w-full h-20 rounded-sm object-cover border border-outline">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface">Wool Blanket</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted">Full • 0.96</span>
+              </button>
+
+              <button type="button" data-sample="parka" class="sample-card text-left bg-surface-elevated border border-outline hover:border-outline-strong rounded-md p-sm flex flex-col gap-xs transition-colors duration-state-change ease-state-change">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrCbQsUi0OTSiYJlIYN_Gg4CA31GeqHt_P9Y9BA3_BMTKk5QxBuJx8J9DvGo6LYX5Nb89PvlpfzmFNdL7mYFWzhrGCRvw71nWXt1yoEf61cTKeO_uLZMDLiffvTTkWAEXWcANCtDSraj0gYufVfgGa1F-0dQMotxL0_WJ2wbHNOjoORmOpPV2Fj1QPCWF_EoHyfoshvu3jQPF6BIs5calusbxkCuBxMO3nmzOjTOSNNqtXvRdL-9sEBZOHyHSX035w" alt="Fleece Parka" class="w-full h-20 rounded-sm object-cover border border-outline">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface">Fleece Parka</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted">Size XL • 0.94</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Pane: Live AWS Pipeline Inspector -->
+        <div class="col-span-6 bg-surface-elevated border border-outline rounded-md p-xl flex flex-col justify-between gap-lg">
+          <div class="flex flex-col gap-lg">
+            <div class="flex items-center justify-between gap-md">
+              <h2 data-design-text-token="title-md" class="font-title text-title-md text-on-surface">2. Live AWS Pipeline Inspector</h2>
+              <span id="pipeline-latency" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-success-container bg-success-container px-sm py-xs rounded-sm tabular-nums">Total: 142ms</span>
+            </div>
+
+            <!-- Step-by-step execution pills -->
+            <div class="flex flex-wrap items-center gap-sm">
+              <div id="step-pill-1" class="inline-flex items-center gap-xs px-md py-sm rounded-sm bg-success-container text-on-success-container border border-outline font-mono text-mono-sm">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">check_circle</span>
+                <span data-design-text-token="mono-sm">1. S3 Presigned Upload</span>
+              </div>
+              <span class="material-symbols-outlined text-on-surface-muted text-title-md" aria-hidden="true">arrow_forward</span>
+              <div id="step-pill-2" class="inline-flex items-center gap-xs px-md py-sm rounded-sm bg-success-container text-on-success-container border border-outline font-mono text-mono-sm">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">check_circle</span>
+                <span data-design-text-token="mono-sm">2. Bedrock Nova Lite Vision Extraction</span>
+              </div>
+              <span class="material-symbols-outlined text-on-surface-muted text-title-md" aria-hidden="true">arrow_forward</span>
+              <div id="step-pill-3" class="inline-flex items-center gap-xs px-md py-sm rounded-sm bg-surface-muted text-on-surface border border-outline font-mono text-mono-sm">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">schedule</span>
+                <span data-design-text-token="mono-sm">3. DynamoDB Atomic Write</span>
+              </div>
+            </div>
+
+            <!-- Structured JSON Output Preview Box -->
+            <div class="flex flex-col gap-xs">
+              <div class="flex items-center justify-between">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Strands Agent Structured JSON Output</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted">HTTP 200 OK</span>
+              </div>
+              <pre id="json-preview" class="bg-code-surface text-on-code-surface rounded-md p-lg font-mono text-mono-md overflow-x-auto leading-relaxed"><code>{
+  &#34;pledgeId&#34;: &#34;DON-1043&#34;,
+  &#34;hostelZone&#34;: &#34;Hostel-B&#34;,
+  &#34;itemType&#34;: &#34;Heavy Jacket&#34;,
+  &#34;size&#34;: &#34;L&#34;,
+  &#34;warmthRating&#34;: &#34;Heavy&#34;,
+  &#34;confidence&#34;: 0.98,
+  &#34;recommendedShelter&#34;: &#34;Nampally Night Shelter&#34;
+}</code></pre>
+            </div>
+
+            <!-- Commit Confirmation Banner -->
+            <div id="commit-confirmation" hidden class="bg-success-container border border-success rounded-md p-md flex items-center justify-between gap-md">
+              <div class="flex items-center gap-sm">
+                <span class="material-symbols-outlined text-on-success-container text-title-md" aria-hidden="true">verified</span>
+                <span id="commit-msg" data-design-text-token="body-sm" class="font-body text-body-sm text-on-success-container">Committed DON-1043 to DynamoDB table WarmHandsPledges (14ms).</span>
+              </div>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-success-container">200 OK</span>
+            </div>
+          </div>
+
+          <footer class="pt-lg border-t border-outline flex items-center justify-between gap-md">
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted">Table: WarmHandsPledges (ap-south-1)</span>
+            <button id="commit-pledge-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center gap-sm px-lg py-sm rounded bg-primary text-on-primary font-label text-label-md hover:opacity-90 transition-opacity duration-state-change ease-state-change">
+              <span data-design-text-token="label-md">Commit Pledge to DynamoDB</span>
+            </button>
+          </footer>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script data-stitch-original-script="8835b2e1e1362448===../../images/garment_quilted_jacket.jpg|||5348233996215f07===../../images/garment_wool_blanket.jpg|||f490f27545cfb5cb===../../images/garment_fleece_parka.jpg">
+    (function () {
+      var samples = {
+        jacket: {
+          img: 'https://lh3.googleusercontent.com/aida/ALJJyrCtICgWRcplRTiSmjSGJwhAZ9Y0lJ8HAy_BAFo38JSdjD6NPMdONy4IJds5vKBVzAtjBbOUCHwD-q84uZI7LyVC48LbWZoxlHRu77fcQET1uX0gG2FRgr_GkJFEV5WBjKY5BiTwKoQz5AHhANtMv-Kt4zb82hIQeikACK29P8N5rILj0M26OKx7Zcj0mN34Q9f2WISneKAyQjLY7IWHBaIFwZu1jd0hlHnRZCu_v4KD0CSrQQso4F4cco2mQ_FlWUY',
+          file: 'heavy_quilted_jacket_01.jpg',
+          itemType: 'Heavy Jacket',
+          size: 'L',
+          warmthRating: 'Heavy',
+          confidence: 0.98,
+          shelter: 'Nampally Night Shelter'
+        },
+        blanket: {
+          img: 'https://lh3.googleusercontent.com/aida/ALJJyrC8x0N_n-B9Nxr4JElM7MTduJcMNPewbEQRZnyLD_vz1flz7XpOoyl5CSqs0kl7CbAN0RbJt5lcg5Plk82dywC8kjtcbAfomU1xYKRwkOZk6L5bFZ6ZSrImd4reP7xXGXrgstd8BaUfncik3fvVR79pzlpfx3rUYoFPRRFf2L82wS7VAWaHh7ESjatwu1uuLSciWdG34W91OUt-6ZKQ_xvTsDHnIDW-k0pxZEh7Mr6pu0_8RJBlzE1qrG3kD7ZfOg',
+          file: 'thermal_wool_blanket_02.jpg',
+          itemType: 'Wool Blanket',
+          size: 'Full',
+          warmthRating: 'Heavy',
+          confidence: 0.96,
+          shelter: 'Secunderabad Railway Shelter'
+        },
+        parka: {
+          img: 'https://lh3.googleusercontent.com/aida/ALJJyrCbQsUi0OTSiYJlIYN_Gg4CA31GeqHt_P9Y9BA3_BMTKk5QxBuJx8J9DvGo6LYX5Nb89PvlpfzmFNdL7mYFWzhrGCRvw71nWXt1yoEf61cTKeO_uLZMDLiffvTTkWAEXWcANCtDSraj0gYufVfgGa1F-0dQMotxL0_WJ2wbHNOjoORmOpPV2Fj1QPCWF_EoHyfoshvu3jQPF6BIs5calusbxkCuBxMO3nmzOjTOSNNqtXvRdL-9sEBZOHyHSX035w',
+          file: 'insulated_fleece_parka_03.jpg',
+          itemType: 'Fleece Parka',
+          size: 'XL',
+          warmthRating: 'Heavy',
+          confidence: 0.94,
+          shelter: 'Nampally Night Shelter'
+        }
+      };
+
+      var currentSample = 'jacket';
+      var zoneSelect = document.getElementById('hostel-zone-select');
+      var jsonBox = document.getElementById('json-preview');
+      var previewImg = document.getElementById('active-preview-img');
+      var fileLabel = document.getElementById('active-file-label');
+      var commitBtn = document.getElementById('commit-pledge-btn');
+      var commitBanner = document.getElementById('commit-confirmation');
+      var step3 = document.getElementById('step-pill-3');
+
+      function renderJson() {
+        var s = samples[currentSample];
+        var payload = {
+          pledgeId: 'DON-1043',
+          hostelZone: zoneSelect.value,
+          itemType: s.itemType,
+          size: s.size,
+          warmthRating: s.warmthRating,
+          confidence: s.confidence,
+          recommendedShelter: s.shelter
+        };
+        jsonBox.textContent = JSON.stringify(payload, null, 2);
+      }
+
+      document.querySelectorAll('.sample-card').forEach(function (card) {
+        card.addEventListener('click', function () {
+          currentSample = card.getAttribute('data-sample');
+          var s = samples[currentSample];
+          previewImg.src = s.img;
+          fileLabel.textContent = s.file;
+          document.querySelectorAll('.sample-card').forEach(function (c) {
+            c.classList.remove('border-primary', 'bg-surface');
+            c.classList.add('border-outline', 'bg-surface-elevated');
+          });
+          card.classList.remove('border-outline', 'bg-surface-elevated');
+          card.classList.add('border-primary', 'bg-surface');
+          commitBanner.hidden = true;
+          renderJson();
+        });
+      });
+
+      zoneSelect.addEventListener('change', renderJson);
+
+      commitBtn.addEventListener('click', function () {
+        step3.className = 'inline-flex items-center gap-xs px-md py-sm rounded-sm bg-success-container text-on-success-container border border-outline font-mono text-mono-sm';
+        step3.innerHTML = '<span class="material-symbols-outlined text-title-md" aria-hidden="true">check_circle</span><span data-design-text-token="mono-sm">3. DynamoDB Atomic Write</span>';
+        commitBanner.hidden = false;
+      });
+    })();
+  </script>
+
+
+</body></html>

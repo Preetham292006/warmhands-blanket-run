@@ -1,0 +1,30 @@
+# Dependencies & virtual environments
+node_modules/
+backend/.venv/
+.venv/
+
+# Next.js build & static export outputs
+.next/
+frontend/.next/
+out/
+frontend/out/
+
+# Environment & local secrets
+.env
+.env.local
+.env.*.local
+frontend/.env.local
+
+# Python cache & build artifacts
+__pycache__/
+*.py[cod]
+*.zip
+*.pem
+*.key
+*.p12
+*.credentials
+.aws/
+
+# OS & editor files
+.DS_Store
+Thumbs.db

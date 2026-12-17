@@ -1,0 +1,537 @@
+"use client";
+
+import { useCallback, useEffect, useState, ChangeEvent } from "react";
+import { TopBar } from "@/components/TopBar";
+import {
+  createPledge,
+  fetchDashboard,
+  getUploadUrl,
+  Pledge,
+  uploadFileToS3,
+} from "@/lib/api";
+
+const PRESETS = [
+  {
+    id: "jacket",
+    label: "Heavy Quilted Jacket",
+    category: "Heavy Quilted Jacket",
+    quantity: 4,
+    notes: "Clean heavy quilted winter jackets, Size L, intact zippers",
+  },
+  {
+    id: "blanket",
+    label: "Thermal Wool Blanket",
+    category: "Thermal Wool Blanket",
+    quantity: 5,
+    notes: "Thick wool blankets, clean and folded for night shelter use",
+  },
+  {
+    id: "hoodie",
+    label: "Fleece Pullover Hoodie",
+    category: "Fleece Pullover Hoodie",
+    quantity: 3,
+    notes: "Warm fleece hoodies, medium thickness, good condition",
+  },
+];
+
+export default function DonorIntakePage() {
+  const [donorName, setDonorName] = useState("Aarav Sharma");
+  const [hostelZone, setHostelZone] = useState("MVSR Hostel-B");
+  const [itemCategory, setItemCategory] = useState("Heavy Quilted Jacket");
+  const [quantity, setQuantity] = useState(4);
+  const [conditionNotes, setConditionNotes] = useState(
+    "Clean heavy quilted winter jackets, Size L, intact zippers"
+  );
+
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [step1Done, setStep1Done] = useState(false);
+  const [step2Done, setStep2Done] = useState(false);
+  const [step3Done, setStep3Done] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [createdPledge, setCreatedPledge] = useState<Pledge | null>(null);
+  const [latencyMs, setLatencyMs] = useState<number | null>(null);
+
+  const [syncing, setSyncing] = useState(false);
+  const [syncLatencyMs, setSyncLatencyMs] = useState<number | null>(null);
+  const [openShelterCount, setOpenShelterCount] = useState<number | null>(null);
+
+  const syncTelemetry = useCallback(async (isManual = false) => {
+    try {
+      if (isManual) setSyncing(true);
+      const { data, latencyMs: apiMs } = await fetchDashboard();
+      setSyncLatencyMs(apiMs);
+      setOpenShelterCount(data.summary.openSheltersCount);
+    } catch {
+      // Non-blocking telemetry refresh
+    } finally {
+      setSyncing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    syncTelemetry(false);
+  }, [syncTelemetry]);
+
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!["image/jpeg", "image/jpg", "image/png"].includes(file.type)) {
+      setError("Please select a JPEG or PNG garment photo.");
+      return;
+    }
+    setError(null);
+    setSelectedFile(file);
+    setPreviewUrl(URL.createObjectURL(file));
+    setStep1Done(false);
+    setStep2Done(false);
+    setStep3Done(false);
+    setCreatedPledge(null);
+  };
+
+  const applyPreset = (preset: (typeof PRESETS)[number]) => {
+    setItemCategory(preset.category);
+    setQuantity(preset.quantity);
+    setConditionNotes(preset.notes);
+  };
+
+  const handleCommitPledge = async () => {
+    setSubmitting(true);
+    setError(null);
+    setStep1Done(false);
+    setStep2Done(false);
+    setStep3Done(false);
+
+    try {
+      let s3Key = "";
+      if (selectedFile) {
+        const contentType =
+          selectedFile.type === "image/png" ? "image/png" : "image/jpeg";
+        const uploadMeta = await getUploadUrl(selectedFile.name, contentType);
+        await uploadFileToS3(uploadMeta.uploadUrl, selectedFile, contentType);
+        s3Key = uploadMeta.s3Key;
+      }
+      setStep1Done(true);
+
+      const res = await createPledge({
+        donorName,
+        hostelZone,
+        itemCategory,
+        quantity,
+        conditionNotes,
+        s3Key: s3Key || undefined,
+      });
+
+      setStep2Done(true);
+      setStep3Done(true);
+      setCreatedPledge(res.pledge);
+      setLatencyMs(res.latencyMs);
+      await syncTelemetry(false);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to submit pledge"
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <>
+      <TopBar
+        onRefresh={() => syncTelemetry(true)}
+        isRefreshing={syncing}
+        lastLatencyMs={syncLatencyMs}
+      />
+
+      <main className="flex-1 w-full max-w-[1440px] mx-auto px-xl py-xl flex flex-col gap-xl">
+        <div className="flex flex-wrap items-center justify-between gap-md">
+          <div>
+            <h1 className="font-headline text-headline-lg text-on-surface">
+              Donor Pledge Portal — Amazon Rekognition Vision Pipeline
+            </h1>
+            <p className="font-body text-body-md text-on-surface-secondary">
+              Upload a winter garment photo (optional) to S3 via presigned PUT URL, grade thermal warmth with Amazon Rekognition DetectLabels, and triage to{" "}
+              {openShelterCount !== null
+                ? `${openShelterCount} open Hyderabad shelters`
+                : "Hyderabad shelters"}
+              .
+            </p>
+          </div>
+          <span className="px-sm py-xs rounded-sm bg-surface-elevated border border-outline font-mono text-mono-sm text-on-surface-secondary">
+            Engine: rekognition:DetectLabels + Thermal Triage
+          </span>
+        </div>
+
+        {error && (
+          <div className="bg-error-container border border-error rounded-md p-md flex items-center justify-between gap-md">
+            <span className="font-body text-body-sm text-on-error-container">
+              {error}
+            </span>
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              className="font-mono text-mono-sm text-on-error-container underline"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-xl items-stretch">
+          {/* Left Pane: Garment Photo & Hostel Origin */}
+          <div className="lg:col-span-6 bg-surface-elevated border border-outline rounded-md p-xl flex flex-col gap-lg">
+            <div className="flex items-center justify-between gap-md">
+              <h2 className="font-title text-title-md text-on-surface">
+                1. Garment Photo &amp; Donor Details
+              </h2>
+              <span className="font-mono text-mono-sm text-on-surface-muted">
+                Optional • JPEG / PNG
+              </span>
+            </div>
+
+            {/* Dropzone */}
+            <div className="border border-dashed border-outline-strong rounded-md bg-surface p-xl flex flex-col items-center justify-center gap-md text-center">
+              {previewUrl ? (
+                <img
+                  src={previewUrl}
+                  alt="Selected garment preview"
+                  className="w-28 h-28 rounded-md object-cover border border-outline"
+                />
+              ) : (
+                <div className="w-20 h-20 rounded-md bg-surface-muted border border-outline flex items-center justify-center">
+                  <span className="material-symbols-outlined text-on-surface-secondary text-headline-lg">
+                    add_a_photo
+                  </span>
+                </div>
+              )}
+              <div className="flex flex-col gap-xs">
+                <p className="font-title text-title-md text-on-surface">
+                  {selectedFile
+                    ? selectedFile.name
+                    : "No photo attached (Image-Optional Triage Ready)"}
+                </p>
+                <p className="font-body text-body-sm text-on-surface-muted">
+                  Attach a JPEG or PNG for Amazon Rekognition DetectLabels inspection, or submit directly with condition notes.
+                </p>
+              </div>
+              <div className="flex items-center gap-sm">
+                <label className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-elevated border border-outline text-on-surface font-label text-label-md hover:bg-surface-muted cursor-pointer transition-colors">
+                  <span className="material-symbols-outlined text-title-md">
+                    upload_file
+                  </span>
+                  <span>Browse JPEG / PNG</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png"
+                    onChange={handleFileChange}
+                    className="sr-only"
+                  />
+                </label>
+                {selectedFile && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedFile(null);
+                      setPreviewUrl(null);
+                    }}
+                    className="px-md py-sm rounded border border-outline text-on-surface-secondary font-label text-label-md hover:bg-surface-muted"
+                  >
+                    Clear Photo
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Quick-Fill Category Presets */}
+            <div className="flex flex-col gap-xs">
+              <span className="font-label text-label-md text-on-surface">
+                Quick-Fill Winter Gear Presets
+              </span>
+              <div className="grid grid-cols-3 gap-sm">
+                {PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => applyPreset(preset)}
+                    className={`text-left rounded-md p-sm border transition-colors ${
+                      itemCategory === preset.category
+                        ? "border-primary bg-surface"
+                        : "border-outline bg-surface-elevated hover:border-outline-strong"
+                    }`}
+                  >
+                    <span className="font-label text-label-sm text-on-surface block">
+                      {preset.label}
+                    </span>
+                    <span className="font-mono text-mono-sm text-on-surface-muted">
+                      Qty {preset.quantity}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Donor Form Fields */}
+            <div className="grid grid-cols-2 gap-md">
+              <div className="flex flex-col gap-xs">
+                <label
+                  htmlFor="donor-name"
+                  className="font-label text-label-md text-on-surface"
+                >
+                  Donor Name
+                </label>
+                <input
+                  id="donor-name"
+                  type="text"
+                  value={donorName}
+                  onChange={(e) => setDonorName(e.target.value)}
+                  className="w-full rounded bg-surface-elevated border border-outline text-on-surface font-body text-body-md px-md py-sm focus:border-primary focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-col gap-xs">
+                <label
+                  htmlFor="hostel-zone"
+                  className="font-label text-label-md text-on-surface"
+                >
+                  Hostel Zone
+                </label>
+                <select
+                  id="hostel-zone"
+                  value={hostelZone}
+                  onChange={(e) => setHostelZone(e.target.value)}
+                  className="w-full rounded bg-surface-elevated border border-outline text-on-surface font-body text-body-md px-md py-sm focus:border-primary focus:outline-none"
+                >
+                  <option value="MVSR Hostel-B">
+                    MVSR Hostel-B (Main Campus)
+                  </option>
+                  <option value="Hostel-A">Hostel-A (North Wing)</option>
+                  <option value="Hostel-C">Hostel-C (PG Annex)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-md">
+              <div className="col-span-2 flex flex-col gap-xs">
+                <label
+                  htmlFor="item-category"
+                  className="font-label text-label-md text-on-surface"
+                >
+                  Garment Category
+                </label>
+                <input
+                  id="item-category"
+                  type="text"
+                  value={itemCategory}
+                  onChange={(e) => setItemCategory(e.target.value)}
+                  className="w-full rounded bg-surface-elevated border border-outline text-on-surface font-body text-body-md px-md py-sm focus:border-primary focus:outline-none"
+                />
+              </div>
+              <div className="flex flex-col gap-xs">
+                <label
+                  htmlFor="item-qty"
+                  className="font-label text-label-md text-on-surface"
+                >
+                  Quantity
+                </label>
+                <input
+                  id="item-qty"
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={quantity}
+                  onChange={(e) =>
+                    setQuantity(Math.max(1, Number(e.target.value) || 1))
+                  }
+                  className="w-full rounded bg-surface-elevated border border-outline text-on-surface font-body text-body-md px-md py-sm focus:border-primary focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-xs">
+              <label
+                htmlFor="condition-notes"
+                className="font-label text-label-md text-on-surface"
+              >
+                Condition &amp; Insulation Notes
+              </label>
+              <textarea
+                id="condition-notes"
+                rows={2}
+                value={conditionNotes}
+                onChange={(e) => setConditionNotes(e.target.value)}
+                className="w-full rounded bg-surface-elevated border border-outline text-on-surface font-body text-body-md px-md py-sm focus:border-primary focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Right Pane: Live AWS Pipeline Inspector */}
+          <div className="lg:col-span-6 bg-surface-elevated border border-outline rounded-md p-xl flex flex-col justify-between gap-lg">
+            <div className="flex flex-col gap-lg">
+              <div className="flex items-center justify-between gap-md">
+                <h2 className="font-title text-title-md text-on-surface">
+                  2. Live AWS Pipeline Inspector
+                </h2>
+                <span className="font-mono text-mono-sm text-on-success-container bg-success-container px-sm py-xs rounded-sm tabular-nums">
+                  {latencyMs !== null ? `Total: ${latencyMs}ms` : "Ready"}
+                </span>
+              </div>
+
+              {/* Step-by-step execution pills */}
+              <div className="flex flex-wrap items-center gap-sm">
+                <div
+                  className={`inline-flex items-center gap-xs px-md py-sm rounded-sm border font-mono text-mono-sm ${
+                    step1Done
+                      ? "bg-success-container text-on-success-container border-success"
+                      : "bg-surface-muted text-on-surface border-outline"
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-title-md">
+                    {step1Done ? "check_circle" : "cloud_upload"}
+                  </span>
+                  <span>
+                    1. {selectedFile ? "S3 Presigned PUT" : "Photo Optional"}
+                  </span>
+                </div>
+                <span className="material-symbols-outlined text-on-surface-muted text-title-md">
+                  arrow_forward
+                </span>
+                <div
+                  className={`inline-flex items-center gap-xs px-md py-sm rounded-sm border font-mono text-mono-sm ${
+                    step2Done
+                      ? "bg-success-container text-on-success-container border-success"
+                      : "bg-surface-muted text-on-surface border-outline"
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-title-md">
+                    {step2Done ? "check_circle" : "visibility"}
+                  </span>
+                  <span>2. Rekognition &amp; Triage</span>
+                </div>
+                <span className="material-symbols-outlined text-on-surface-muted text-title-md">
+                  arrow_forward
+                </span>
+                <div
+                  className={`inline-flex items-center gap-xs px-md py-sm rounded-sm border font-mono text-mono-sm ${
+                    step3Done
+                      ? "bg-success-container text-on-success-container border-success"
+                      : "bg-surface-muted text-on-surface border-outline"
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-title-md">
+                    {step3Done ? "check_circle" : "schedule"}
+                  </span>
+                  <span>3. DynamoDB + SNS</span>
+                </div>
+              </div>
+
+              {/* Detected Labels */}
+              {createdPledge?.detectedLabels &&
+                createdPledge.detectedLabels.length > 0 && (
+                  <div className="flex flex-col gap-xs">
+                    <span className="font-label text-label-sm uppercase text-on-surface-secondary">
+                      Amazon Rekognition DetectLabels Output
+                    </span>
+                    <div className="flex flex-wrap gap-xs">
+                      {createdPledge.detectedLabels.map((lbl) => (
+                        <span
+                          key={lbl.name}
+                          className="px-sm py-xs rounded-sm bg-primary-container text-on-primary-container font-mono text-mono-sm"
+                        >
+                          {lbl.name} ({lbl.confidence}%)
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+              {/* Structured JSON Output Preview Box */}
+              <div className="flex flex-col gap-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-label text-label-md text-on-surface">
+                    Thermal Triage Structured JSON Output
+                  </span>
+                  <span className="font-mono text-mono-sm text-on-surface-muted">
+                    {createdPledge ? "HTTP 201 CREATED" : "PREVIEW"}
+                  </span>
+                </div>
+                <pre className="bg-code-surface text-on-code-surface rounded-md p-lg font-mono text-mono-md overflow-x-auto leading-relaxed max-h-[340px]">
+                  <code>
+                    {JSON.stringify(
+                      createdPledge
+                        ? {
+                            pledgeId: createdPledge.pledgeId,
+                            hostelZone: createdPledge.hostelZone,
+                            itemType: createdPledge.itemType,
+                            quantity: createdPledge.quantity,
+                            warmthGrade: createdPledge.warmthGrade,
+                            thermalScore: createdPledge.thermalScore,
+                            thermalRating: createdPledge.thermalRating,
+                            confidence: Number(
+                              Number(createdPledge.confidence || 0).toFixed(2)
+                            ),
+                            confidencePct: `${Math.round(
+                              Number(createdPledge.confidence || 0) * 100
+                            )}%`,
+                            recommendedShelter: createdPledge.recommendedShelter,
+                            visionEngine: createdPledge.visionEngine,
+                            s3Key: createdPledge.s3Key || null,
+                          }
+                        : {
+                            status: "READY_TO_SUBMIT",
+                            donorName,
+                            hostelZone,
+                            itemCategory,
+                            quantity,
+                            photoAttached: Boolean(selectedFile),
+                          },
+                      null,
+                      2
+                    )}
+                  </code>
+                </pre>
+              </div>
+
+              {createdPledge && (
+                <div className="bg-success-container border border-success rounded-md p-md flex items-center justify-between gap-md">
+                  <div className="flex items-center gap-sm">
+                    <span className="material-symbols-outlined text-on-success-container text-title-md">
+                      verified
+                    </span>
+                    <span className="font-body text-body-sm text-on-success-container">
+                      Committed {createdPledge.pledgeId} (
+                      {createdPledge.warmthGrade}) to WarmHands-Pledges &amp;
+                      triaged to {createdPledge.recommendedShelter}.
+                    </span>
+                  </div>
+                  <span className="font-mono text-mono-sm text-on-success-container">
+                    201 OK
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <footer className="pt-lg border-t border-outline flex items-center justify-between gap-md">
+              <span className="font-mono text-mono-sm text-on-surface-muted">
+                Table: WarmHands-Pledges (ap-south-1)
+              </span>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleCommitPledge}
+                className="inline-flex items-center justify-center gap-sm px-lg py-sm rounded bg-primary text-on-primary font-label text-label-md hover:opacity-90 disabled:opacity-60 transition-opacity"
+              >
+                <span>
+                  {submitting
+                    ? "Running AWS Pipeline..."
+                    : "Upload & Commit Pledge to DynamoDB"}
+                </span>
+              </button>
+            </footer>
+          </div>
+        </section>
+      </main>
+    </>
+  );
+}

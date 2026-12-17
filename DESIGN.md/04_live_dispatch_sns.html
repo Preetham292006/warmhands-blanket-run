@@ -1,0 +1,330 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WarmHands — 04 Live Dispatch &amp; SNS</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#F8F9FA',
+        'surface-elevated': '#FFFFFF',
+        'surface-muted': '#F1F5F9',
+        'on-surface': '#0F172A',
+        'on-surface-secondary': '#475569',
+        'on-surface-muted': '#627188',
+        'outline': '#E2E8F0',
+        'outline-strong': '#CBD5E1',
+        'primary': '#D95D39',
+        'on-primary': '#1F0700',
+        'primary-container': '#FFEDE8',
+        'on-primary-container': '#601500',
+        'secondary': '#0F172A',
+        'on-secondary': '#FFFFFF',
+        'success': '#059669',
+        'on-success': '#1C1C1C',
+        'success-container': '#ECFDF5',
+        'on-success-container': '#003825',
+        'warning': '#D97706',
+        'on-warning': '#1F0D00',
+        'warning-container': '#FFFBEB',
+        'on-warning-container': '#4D2600',
+        'error': '#DC2626',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEF2F2',
+        'on-error-container': '#690005',
+        'code-surface': '#0F172A',
+        'on-code-surface': '#F8FAFC',
+        'code-muted': '#94A3B8',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '10px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+        'topbar': '56px',
+      },
+      fontFamily: {
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'kpi': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.4px', fontWeight: '600' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'kpi-value': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'body-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '600' }],
+        'mono-md': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'panel-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'panel-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'panel-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- Persistent Top Command Bar (56px) -->
+    <header class="h-topbar bg-surface-elevated border-b border-outline px-xl flex items-center justify-between gap-lg sticky top-0 z-30">
+      <div class="flex items-center gap-md shrink-0">
+        <a href="../command-overview/CommandOverview.html" class="flex items-center gap-sm focus-visible:outline-none">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="2" y="2" width="20" height="20" rx="4" fill="#0F172A"></rect>
+            <path d="M7 13.5L12 8.5L17 13.5" stroke="#D95D39" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>
+            <path d="M9 16.5H15" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"></path>
+          </svg>
+          <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface">WarmHands</span>
+        </a>
+        <span class="h-4 w-px bg-outline" aria-hidden="true"></span>
+        <div class="inline-flex items-center gap-xs px-sm py-xs rounded-sm bg-surface-muted border border-outline">
+          <span data-component-id="badge-dot" data-component-type="badge" data-component-variant="dot" role="status" aria-label="ap-south-1 live" class="inline-flex h-2 w-2 rounded-full bg-success animate-pulse"></span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface tabular-nums">ap-south-1 (Mumbai)</span>
+        </div>
+      </div>
+
+      <nav aria-label="Console views" class="flex items-center gap-lg h-full">
+        <a href="../command-overview/CommandOverview.html" class="h-full inline-flex items-center border-b-2 border-transparent text-on-surface-muted hover:text-on-surface font-label text-label-md transition-colors duration-state-change ease-state-change">
+          <span data-design-text-token="label-md">01 Command Overview</span>
+        </a>
+        <a href="../ai-photo-intake/AIPhotoIntake.html" class="h-full inline-flex items-center border-b-2 border-transparent text-on-surface-muted hover:text-on-surface font-label text-label-md transition-colors duration-state-change ease-state-change">
+          <span data-design-text-token="label-md">02 AI Photo Intake</span>
+        </a>
+        <a href="../atomic-batch-race-lab/AtomicBatchRaceLab.html" class="h-full inline-flex items-center border-b-2 border-transparent text-on-surface-muted hover:text-on-surface font-label text-label-md transition-colors duration-state-change ease-state-change">
+          <span data-design-text-token="label-md">03 Atomic Batch &amp; Race Lab</span>
+        </a>
+        <a href="../live-dispatch-sns/LiveDispatchSNS.html" aria-current="page" class="h-full inline-flex items-center border-b-2 border-primary text-on-surface font-label text-label-md">
+          <span data-design-text-token="label-md">04 Live Dispatch &amp; SNS</span>
+        </a>
+      </nav>
+
+      <div class="flex items-center gap-sm shrink-0">
+        <button id="demo-walkthrough-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center gap-sm px-lg py-sm rounded bg-primary text-on-primary font-label text-label-md hover:opacity-90 transition-opacity duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">play_arrow</span>
+          <span data-design-text-token="label-md">Run 30s Demo Walkthrough</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 w-full max-w-[1440px] mx-auto px-xl py-xl flex flex-col gap-xl">
+      <!-- Top Section: Horizontal 4-stage logistics stepper + interactive controls -->
+      <section class="bg-surface-elevated border border-outline rounded-md p-xl flex flex-col gap-lg">
+        <header class="flex items-center justify-between gap-lg border-b border-outline pb-lg">
+          <div class="flex flex-col gap-xs">
+            <div class="flex items-center gap-sm">
+              <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-on-surface">Live Dispatch &amp; SNS Event Log</h1>
+              <span data-design-text-token="mono-sm" class="px-sm py-xs rounded-sm bg-surface-muted border border-outline font-mono text-mono-sm text-on-surface">BATCH-08</span>
+            </div>
+            <p id="active-route-label" data-design-text-token="body-md" class="font-body text-body-md text-on-surface-secondary">Active Route: MVSR Hostel-B → Nampally Night Shelter (Volunteer: Ravi K.)</p>
+          </div>
+
+          <div class="flex items-center gap-md shrink-0">
+            <button id="advance-stage-btn" type="button" class="inline-flex items-center justify-center gap-xs px-md py-sm rounded bg-secondary text-on-secondary font-label text-label-md hover:opacity-90 transition-opacity duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">skip_next</span>
+              <span data-design-text-token="label-md">Advance Stage</span>
+            </button>
+            <button id="reroute-spike-btn" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-sm px-lg py-sm rounded bg-warning-container border border-warning text-on-warning-container font-label text-label-md hover:opacity-90 transition-opacity duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">alt_route</span>
+              <span data-design-text-token="label-md">Simulate Mid-Route Shelter Need Spike (Re-Route)</span>
+            </button>
+          </div>
+        </header>
+
+        <!-- Horizontal 4-Stage Logistics Stepper -->
+        <div class="grid grid-cols-4 gap-lg items-stretch">
+          <div data-stage="0" class="stage-box bg-success-container border border-success rounded-md p-md flex flex-col gap-xs">
+            <div class="flex items-center justify-between">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-success-container">STAGE 01</span>
+              <span class="material-symbols-outlined text-on-success-container text-title-md" aria-hidden="true">check_circle</span>
+            </div>
+            <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-success-container">PLEDGED</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-success-container">4 items verified at Hostel-B</span>
+          </div>
+
+          <div data-stage="1" class="stage-box bg-success-container border border-success rounded-md p-md flex flex-col gap-xs">
+            <div class="flex items-center justify-between">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-success-container">STAGE 02</span>
+              <span class="material-symbols-outlined text-on-success-container text-title-md" aria-hidden="true">check_circle</span>
+            </div>
+            <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-success-container">BATCH_CLAIMED</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-success-container">DynamoDB lock won by Ravi K.</span>
+          </div>
+
+          <div data-stage="2" class="stage-box bg-warning-container border border-warning rounded-md p-md flex flex-col gap-xs">
+            <div class="flex items-center justify-between">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-warning-container">STAGE 03</span>
+              <span class="material-symbols-outlined text-on-warning-container text-title-md" aria-hidden="true">local_shipping</span>
+            </div>
+            <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-warning-container">PICKED_UP</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-warning-container">In transit (Est. 12 mins left)</span>
+          </div>
+
+          <div data-stage="3" class="stage-box bg-surface border border-outline rounded-md p-md flex flex-col gap-xs">
+            <div class="flex items-center justify-between">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted">STAGE 04</span>
+              <span class="material-symbols-outlined text-on-surface-muted text-title-md" aria-hidden="true">radio_button_unchecked</span>
+            </div>
+            <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface-secondary">DELIVERED</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-muted">Awaiting shelter warden handoff</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Bottom Section: Real-time Amazon SNS & DynamoDB Streams Audit Log Table -->
+      <section class="flex flex-col gap-md">
+        <div class="flex items-center justify-between gap-md">
+          <div>
+            <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Real-Time Amazon SNS &amp; DynamoDB Streams Audit Log</h2>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-muted">Immutable event stream published to topic arn:aws:sns:ap-south-1:482190:WarmHandsDispatch</p>
+          </div>
+          <span id="sns-event-count" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-secondary tabular-nums">5 events published</span>
+        </div>
+
+        <div data-component-id="table-standard" data-component-type="table" data-component-variant="standard" class="bg-surface-elevated border border-outline rounded-md overflow-hidden w-full">
+          <table class="w-full text-left border-collapse">
+            <thead class="bg-surface-muted border-b border-outline">
+              <tr>
+                <th scope="col" class="px-lg py-md">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-on-surface-secondary">Timestamp (IST)</span>
+                </th>
+                <th scope="col" class="px-md py-md">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-on-surface-secondary">Event Type</span>
+                </th>
+                <th scope="col" class="px-md py-md">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-on-surface-secondary">SNS MessageId</span>
+                </th>
+                <th scope="col" class="px-md py-md">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-on-surface-secondary">Route Assignment</span>
+                </th>
+                <th scope="col" class="px-lg py-md text-right">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-on-surface-secondary">Delivery Status</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody id="sns-log-tbody" class="divide-y divide-outline">
+              <tr class="hover:bg-surface transition-colors duration-state-change ease-state-change">
+                <td class="px-lg py-md"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-secondary tabular-nums">22:14:08.412</span></td>
+                <td class="px-md py-md"><span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface">DISPATCH_PICKED_UP</span></td>
+                <td class="px-md py-md"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted">msg-882a-491c</span></td>
+                <td class="px-md py-md"><span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Hostel-B → Nampally Shelter</span></td>
+                <td class="px-lg py-md text-right"><span data-design-text-token="mono-sm" class="inline-flex px-sm py-xs rounded-sm bg-warning-container text-on-warning-container font-mono text-mono-sm">IN_TRANSIT</span></td>
+              </tr>
+              <tr class="hover:bg-surface transition-colors duration-state-change ease-state-change">
+                <td class="px-lg py-md"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-secondary tabular-nums">22:09:41.109</span></td>
+                <td class="px-md py-md"><span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface">LOCK_CONFLICT_REJECTED</span></td>
+                <td class="px-md py-md"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted">msg-8829-00b4</span></td>
+                <td class="px-md py-md"><span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">BATCH-08 (Sneha M. 409)</span></td>
+                <td class="px-lg py-md text-right"><span data-design-text-token="mono-sm" class="inline-flex px-sm py-xs rounded-sm bg-error-container text-on-error-container font-mono text-mono-sm">409_PREVENTED</span></td>
+              </tr>
+              <tr class="hover:bg-surface transition-colors duration-state-change ease-state-change">
+                <td class="px-lg py-md"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-secondary tabular-nums">22:09:41.095</span></td>
+                <td class="px-md py-md"><span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface">BATCH_LOCK_ACQUIRED</span></td>
+                <td class="px-md py-md"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted">msg-8829-00a1</span></td>
+                <td class="px-md py-md"><span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">BATCH-08 (Ravi K. 200 OK)</span></td>
+                <td class="px-lg py-md text-right"><span data-design-text-token="mono-sm" class="inline-flex px-sm py-xs rounded-sm bg-success-container text-on-success-container font-mono text-mono-sm">SNS_PUBLISHED</span></td>
+              </tr>
+              <tr class="hover:bg-surface transition-colors duration-state-change ease-state-change">
+                <td class="px-lg py-md"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-secondary tabular-nums">22:04:19.882</span></td>
+                <td class="px-md py-md"><span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface">BEDROCK_VISION_VERIFIED</span></td>
+                <td class="px-md py-md"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted">msg-881c-77e2</span></td>
+                <td class="px-md py-md"><span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">DON-1042 (Hostel-B)</span></td>
+                <td class="px-lg py-md text-right"><span data-design-text-token="mono-sm" class="inline-flex px-sm py-xs rounded-sm bg-success-container text-on-success-container font-mono text-mono-sm">SNS_PUBLISHED</span></td>
+              </tr>
+              <tr class="hover:bg-surface transition-colors duration-state-change ease-state-change">
+                <td class="px-lg py-md"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-secondary tabular-nums">21:52:03.214</span></td>
+                <td class="px-md py-md"><span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface">WARDEN_HANDOFF_CONFIRMED</span></td>
+                <td class="px-md py-md"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted">msg-880f-112d</span></td>
+                <td class="px-md py-md"><span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Hostel-C → Koti Night Shelter</span></td>
+                <td class="px-lg py-md text-right"><span data-design-text-token="mono-sm" class="inline-flex px-sm py-xs rounded-sm bg-success-container text-on-success-container font-mono text-mono-sm">DELIVERED</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      var currentStage = 2;
+      var eventCount = 5;
+      var advanceBtn = document.getElementById('advance-stage-btn');
+      var rerouteBtn = document.getElementById('reroute-spike-btn');
+      var tbody = document.getElementById('sns-log-tbody');
+      var countLabel = document.getElementById('sns-event-count');
+      var routeLabel = document.getElementById('active-route-label');
+
+      function prependEvent(eventType, msgId, route, statusText, statusClass) {
+        eventCount += 1;
+        countLabel.textContent = eventCount + ' events published';
+        var tr = document.createElement('tr');
+        tr.className = 'hover:bg-surface transition-colors duration-state-change ease-state-change';
+        tr.innerHTML =
+          '<td class="px-lg py-md"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-secondary tabular-nums">22:16:02.104</span></td>' +
+          '<td class="px-md py-md"><span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface">' + eventType + '</span></td>' +
+          '<td class="px-md py-md"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted">' + msgId + '</span></td>' +
+          '<td class="px-md py-md"><span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">' + route + '</span></td>' +
+          '<td class="px-lg py-md text-right"><span data-design-text-token="mono-sm" class="inline-flex px-sm py-xs rounded-sm ' + statusClass + ' font-mono text-mono-sm">' + statusText + '</span></td>';
+        tbody.insertBefore(tr, tbody.firstChild);
+      }
+
+      advanceBtn.addEventListener('click', function () {
+        if (currentStage < 3) {
+          currentStage = 3;
+          var boxes = document.querySelectorAll('.stage-box');
+          boxes.forEach(function (box) {
+            box.className = 'stage-box bg-success-container border border-success rounded-md p-md flex flex-col gap-xs';
+          });
+          prependEvent('DISPATCH_DELIVERED', 'msg-883f-90e1', 'Hostel-B -> Nampally Shelter', 'DELIVERED', 'bg-success-container text-on-success-container');
+          advanceBtn.disabled = true;
+          advanceBtn.classList.add('opacity-50', 'cursor-not-allowed');
+        }
+      });
+
+      rerouteBtn.addEventListener('click', function () {
+        routeLabel.textContent = 'Active Route (RE-ROUTED): MVSR Hostel-B -> Secunderabad Railway Shelter (Urgent Spike)';
+        prependEvent('MID_ROUTE_REROUTE_ALERT', 'msg-883c-44a9', 'BATCH-08 -> Secunderabad Shelter', 'REROUTED_SNS', 'bg-warning-container text-on-warning-container');
+      });
+    })();
+  </script>
+
+
+</body></html>

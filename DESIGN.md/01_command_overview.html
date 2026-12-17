@@ -1,0 +1,463 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WarmHands — 01 Command Overview</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#F8F9FA',
+        'surface-elevated': '#FFFFFF',
+        'surface-muted': '#F1F5F9',
+        'on-surface': '#0F172A',
+        'on-surface-secondary': '#475569',
+        'on-surface-muted': '#627188',
+        'outline': '#E2E8F0',
+        'outline-strong': '#CBD5E1',
+        'primary': '#D95D39',
+        'on-primary': '#1F0700',
+        'primary-container': '#FFEDE8',
+        'on-primary-container': '#601500',
+        'secondary': '#0F172A',
+        'on-secondary': '#FFFFFF',
+        'success': '#059669',
+        'on-success': '#1C1C1C',
+        'success-container': '#ECFDF5',
+        'on-success-container': '#003825',
+        'warning': '#D97706',
+        'on-warning': '#1F0D00',
+        'warning-container': '#FFFBEB',
+        'on-warning-container': '#4D2600',
+        'error': '#DC2626',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEF2F2',
+        'on-error-container': '#690005',
+        'code-surface': '#0F172A',
+        'on-code-surface': '#F8FAFC',
+        'code-muted': '#94A3B8',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '10px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+        'topbar': '56px',
+      },
+      fontFamily: {
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'kpi': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.4px', fontWeight: '600' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'kpi-value': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'body-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '600' }],
+        'mono-md': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'panel-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'panel-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'panel-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- Persistent Top Command Bar (56px) -->
+    <header class="h-topbar bg-surface-elevated border-b border-outline px-xl flex items-center justify-between gap-lg sticky top-0 z-30">
+      <div class="flex items-center gap-md shrink-0">
+        <a href="../command-overview/CommandOverview.html" class="flex items-center gap-sm focus-visible:outline-none">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="2" y="2" width="20" height="20" rx="4" fill="#0F172A"></rect>
+            <path d="M7 13.5L12 8.5L17 13.5" stroke="#D95D39" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>
+            <path d="M9 16.5H15" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"></path>
+          </svg>
+          <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface">WarmHands</span>
+        </a>
+        <span class="h-4 w-px bg-outline" aria-hidden="true"></span>
+        <div class="inline-flex items-center gap-xs px-sm py-xs rounded-sm bg-surface-muted border border-outline">
+          <span data-component-id="badge-dot" data-component-type="badge" data-component-variant="dot" role="status" aria-label="ap-south-1 live" class="inline-flex h-2 w-2 rounded-full bg-success animate-pulse"></span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface tabular-nums">ap-south-1 (Mumbai)</span>
+        </div>
+      </div>
+
+      <nav aria-label="Console views" class="flex items-center gap-lg h-full">
+        <a href="../command-overview/CommandOverview.html" aria-current="page" class="h-full inline-flex items-center border-b-2 border-primary text-on-surface font-label text-label-md">
+          <span data-design-text-token="label-md">01 Command Overview</span>
+        </a>
+        <a href="../ai-photo-intake/AIPhotoIntake.html" class="h-full inline-flex items-center border-b-2 border-transparent text-on-surface-muted hover:text-on-surface font-label text-label-md transition-colors duration-state-change ease-state-change">
+          <span data-design-text-token="label-md">02 AI Photo Intake</span>
+        </a>
+        <a href="../atomic-batch-race-lab/AtomicBatchRaceLab.html" class="h-full inline-flex items-center border-b-2 border-transparent text-on-surface-muted hover:text-on-surface font-label text-label-md transition-colors duration-state-change ease-state-change">
+          <span data-design-text-token="label-md">03 Atomic Batch &amp; Race Lab</span>
+        </a>
+        <a href="../live-dispatch-sns/LiveDispatchSNS.html" class="h-full inline-flex items-center border-b-2 border-transparent text-on-surface-muted hover:text-on-surface font-label text-label-md transition-colors duration-state-change ease-state-change">
+          <span data-design-text-token="label-md">04 Live Dispatch &amp; SNS</span>
+        </a>
+      </nav>
+
+      <div class="flex items-center gap-sm shrink-0">
+        <!-- COMPONENT: button-primary -->
+        <button id="demo-walkthrough-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center gap-sm px-lg py-sm rounded bg-primary text-on-primary font-label text-label-md hover:opacity-90 transition-opacity duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">play_arrow</span>
+          <span data-design-text-token="label-md">Run 30s Demo Walkthrough</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Walkthrough Status Strip (hidden until triggered) -->
+    <div id="walkthrough-banner" hidden class="bg-code-surface text-on-code-surface px-xl py-sm border-b border-outline flex items-center justify-between gap-md">
+      <div class="flex items-center gap-sm">
+        <span class="font-mono text-mono-sm text-primary" data-design-text-token="mono-sm">DEMO WALKTHROUGH ACTIVE</span>
+        <span id="walkthrough-step-text" class="font-body text-body-sm text-on-code-surface" data-design-text-token="body-sm">Step 1/4: Inspecting Hyderabad Hostel Pledges and Night Shelter Deficits.</span>
+      </div>
+      <button id="walkthrough-close-btn" type="button" class="font-mono text-mono-sm text-code-muted hover:text-on-code-surface">
+        <span data-design-text-token="mono-sm">Dismiss</span>
+      </button>
+    </div>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 w-full max-w-[1440px] mx-auto px-xl py-xl flex flex-col gap-xl">
+      <!-- Top KPI Strip (4 compact metric cards) -->
+      <section aria-label="Operational KPIs" class="grid grid-cols-4 gap-lg items-stretch">
+        <!-- COMPONENT: card-elevated -->
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-surface-elevated border border-outline rounded-md p-lg flex flex-col gap-xs h-full">
+          <header class="flex items-center justify-between gap-sm">
+            <h2 data-design-text-token="label-md" class="font-label text-label-md text-on-surface-secondary">Active Hostel Pledges</h2>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted">SYNCED</span>
+          </header>
+          <p id="kpi-pledges" data-design-text-token="kpi-value" class="font-kpi text-kpi-value text-on-surface tabular-nums">24 items</p>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-muted">MVSR Hostel-B, Hostel-A, Hostel-C</p>
+        </article>
+
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-surface-elevated border border-outline rounded-md p-lg flex flex-col gap-xs h-full">
+          <header class="flex items-center justify-between gap-sm">
+            <h2 data-design-text-token="label-md" class="font-label text-label-md text-on-surface-secondary">Urgent Shelter Deficit</h2>
+            <span data-design-text-token="mono-sm" class="px-sm py-xs rounded-sm bg-warning-container text-on-warning-container font-mono text-mono-sm">URGENT</span>
+          </header>
+          <p id="kpi-deficit" data-design-text-token="kpi-value" class="font-kpi text-kpi-value text-on-surface tabular-nums">18 items</p>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-muted">Across 3 Hyderabad night shelters</p>
+        </article>
+
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-surface-elevated border border-outline rounded-md p-lg flex flex-col gap-xs h-full">
+          <header class="flex items-center justify-between gap-sm">
+            <h2 data-design-text-token="label-md" class="font-label text-label-md text-on-surface-secondary">Atomic Lock Success Rate</h2>
+            <span data-design-text-token="mono-sm" class="px-sm py-xs rounded-sm bg-success-container text-on-success-container font-mono text-mono-sm">VERIFIED</span>
+          </header>
+          <p data-design-text-token="kpi-value" class="font-kpi text-kpi-value text-on-surface tabular-nums">100%</p>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-muted">0 double-claims under concurrency</p>
+        </article>
+
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-surface-elevated border border-outline rounded-md p-lg flex flex-col gap-xs h-full">
+          <header class="flex items-center justify-between gap-sm">
+            <h2 data-design-text-token="label-md" class="font-label text-label-md text-on-surface-secondary">Avg AWS Lambda Latency</h2>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted">p95</span>
+          </header>
+          <p data-design-text-token="kpi-value" class="font-kpi text-kpi-value text-on-surface tabular-nums">18ms</p>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-muted">DynamoDB Streams + SNS dispatch</p>
+        </article>
+      </section>
+
+      <!-- Split Operational Console: 60% Left / 40% Right -->
+      <section class="grid grid-cols-12 gap-xl items-start">
+        <!-- Left Column (60% -> 7 cols of 12): Live Hostel Inventory -->
+        <div class="col-span-7 flex flex-col gap-md">
+          <div class="flex items-center justify-between gap-md">
+            <div>
+              <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Live Hostel Inventory</h1>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-muted">Bedrock Nova Lite verified winter pledges queued for dispatch</p>
+            </div>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-secondary tabular-nums">4 active rows shown</span>
+          </div>
+
+          <!-- COMPONENT: table-standard -->
+          <div data-component-id="table-standard" data-component-type="table" data-component-variant="standard" class="bg-surface-elevated border border-outline rounded-md overflow-hidden w-full">
+            <table class="w-full text-left border-collapse">
+              <thead class="bg-surface-muted border-b border-outline">
+                <tr>
+                  <th scope="col" class="px-lg py-md">
+                    <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-on-surface-secondary">Item</span>
+                  </th>
+                  <th scope="col" class="px-md py-md">
+                    <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-on-surface-secondary">Hostel Zone</span>
+                  </th>
+                  <th scope="col" class="px-md py-md">
+                    <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-on-surface-secondary">AI Vision Tags</span>
+                  </th>
+                  <th scope="col" class="px-md py-md">
+                    <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-on-surface-secondary">Match</span>
+                  </th>
+                  <th scope="col" class="px-lg py-md text-right">
+                    <span data-design-text-token="label-sm" class="font-label text-label-sm uppercase text-on-surface-secondary">Status</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody id="inventory-tbody" class="divide-y divide-outline">
+                <tr class="hover:bg-surface transition-colors duration-state-change ease-state-change">
+                  <td class="px-lg py-md">
+                    <div class="flex items-center gap-md">
+                      <img src="https://lh3.googleusercontent.com/aida/ALJJyrCtICgWRcplRTiSmjSGJwhAZ9Y0lJ8HAy_BAFo38JSdjD6NPMdONy4IJds5vKBVzAtjBbOUCHwD-q84uZI7LyVC48LbWZoxlHRu77fcQET1uX0gG2FRgr_GkJFEV5WBjKY5BiTwKoQz5AHhANtMv-Kt4zb82hIQeikACK29P8N5rILj0M26OKx7Zcj0mN34Q9f2WISneKAyQjLY7IWHBaIFwZu1jd0hlHnRZCu_v4KD0CSrQQso4F4cco2mQ_FlWUY" alt="Heavy Quilted Jacket" class="w-11 h-11 rounded object-cover border border-outline shrink-0">
+                      <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface tabular-nums">DON-1042</span>
+                    </div>
+                  </td>
+                  <td class="px-md py-md">
+                    <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">MVSR Hostel-B</span>
+                  </td>
+                  <td class="px-md py-md">
+                    <div class="flex flex-col gap-xs">
+                      <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Heavy Quilted Jacket</span>
+                      <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted">Size L • Thermal Rating 4/5</span>
+                    </div>
+                  </td>
+                  <td class="px-md py-md">
+                    <span data-design-text-token="mono-sm" class="inline-flex px-sm py-xs rounded-sm bg-surface-muted text-on-surface font-mono text-mono-sm tabular-nums">98% Match</span>
+                  </td>
+                  <td class="px-lg py-md text-right">
+                    <span data-status-pill="DON-1042" data-design-text-token="mono-sm" class="inline-flex px-sm py-xs rounded-sm bg-primary-container text-on-primary-container font-mono text-mono-sm">PLEDGED</span>
+                  </td>
+                </tr>
+
+                <tr class="hover:bg-surface transition-colors duration-state-change ease-state-change">
+                  <td class="px-lg py-md">
+                    <div class="flex items-center gap-md">
+                      <img src="https://lh3.googleusercontent.com/aida/ALJJyrC8x0N_n-B9Nxr4JElM7MTduJcMNPewbEQRZnyLD_vz1flz7XpOoyl5CSqs0kl7CbAN0RbJt5lcg5Plk82dywC8kjtcbAfomU1xYKRwkOZk6L5bFZ6ZSrImd4reP7xXGXrgstd8BaUfncik3fvVR79pzlpfx3rUYoFPRRFf2L82wS7VAWaHh7ESjatwu1uuLSciWdG34W91OUt-6ZKQ_xvTsDHnIDW-k0pxZEh7Mr6pu0_8RJBlzE1qrG3kD7ZfOg" alt="Thermal Wool Blanket" class="w-11 h-11 rounded object-cover border border-outline shrink-0">
+                      <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface tabular-nums">DON-1041</span>
+                    </div>
+                  </td>
+                  <td class="px-md py-md">
+                    <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Hostel-A</span>
+                  </td>
+                  <td class="px-md py-md">
+                    <div class="flex flex-col gap-xs">
+                      <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Thermal Wool Blanket</span>
+                      <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted">Full • Thermal Rating 5/5</span>
+                    </div>
+                  </td>
+                  <td class="px-md py-md">
+                    <span data-design-text-token="mono-sm" class="inline-flex px-sm py-xs rounded-sm bg-surface-muted text-on-surface font-mono text-mono-sm tabular-nums">96% Match</span>
+                  </td>
+                  <td class="px-lg py-md text-right">
+                    <span data-status-pill="DON-1041" data-design-text-token="mono-sm" class="inline-flex px-sm py-xs rounded-sm bg-warning-container text-on-warning-container font-mono text-mono-sm">CLAIMED</span>
+                  </td>
+                </tr>
+
+                <tr class="hover:bg-surface transition-colors duration-state-change ease-state-change">
+                  <td class="px-lg py-md">
+                    <div class="flex items-center gap-md">
+                      <img src="https://lh3.googleusercontent.com/aida/ALJJyrCbQsUi0OTSiYJlIYN_Gg4CA31GeqHt_P9Y9BA3_BMTKk5QxBuJx8J9DvGo6LYX5Nb89PvlpfzmFNdL7mYFWzhrGCRvw71nWXt1yoEf61cTKeO_uLZMDLiffvTTkWAEXWcANCtDSraj0gYufVfgGa1F-0dQMotxL0_WJ2wbHNOjoORmOpPV2Fj1QPCWF_EoHyfoshvu3jQPF6BIs5calusbxkCuBxMO3nmzOjTOSNNqtXvRdL-9sEBZOHyHSX035w" alt="Insulated Fleece Parka" class="w-11 h-11 rounded object-cover border border-outline shrink-0">
+                      <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface tabular-nums">DON-1040</span>
+                    </div>
+                  </td>
+                  <td class="px-md py-md">
+                    <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">MVSR Hostel-B</span>
+                  </td>
+                  <td class="px-md py-md">
+                    <div class="flex flex-col gap-xs">
+                      <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Insulated Fleece Parka</span>
+                      <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted">Size XL • Thermal Rating 4/5</span>
+                    </div>
+                  </td>
+                  <td class="px-md py-md">
+                    <span data-design-text-token="mono-sm" class="inline-flex px-sm py-xs rounded-sm bg-surface-muted text-on-surface font-mono text-mono-sm tabular-nums">94% Match</span>
+                  </td>
+                  <td class="px-lg py-md text-right">
+                    <span data-status-pill="DON-1040" data-design-text-token="mono-sm" class="inline-flex px-sm py-xs rounded-sm bg-primary-container text-on-primary-container font-mono text-mono-sm">PLEDGED</span>
+                  </td>
+                </tr>
+
+                <tr class="hover:bg-surface transition-colors duration-state-change ease-state-change">
+                  <td class="px-lg py-md">
+                    <div class="flex items-center gap-md">
+                      <img src="https://lh3.googleusercontent.com/aida/ALJJyrDgcr8sCWq0dCC9c1hN2tfxtKcXmo5rf7evmqu5QGt9fGX6PJAvqbQ7ShHphQvxJT9seSaTakOGLA9sE7ri21N9prYNcCjP00U7gklOlE-JjqjZOv2LJJ1qM1kk94fDsEyafHWjNB8XghEU7-uENoDi9A0WfmlJDyEzBEptJMOPQ0V3zg1QWb7LB_w5hBUqpAA8tdTL1y9tM9E234A9ESMrrEKeMo1JNZiMo3xmL12ssmq70fJYxZnvj8wtAAeU4A" alt="Heavyweight Fleece Blanket" class="w-11 h-11 rounded object-cover border border-outline shrink-0">
+                      <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface tabular-nums">DON-1039</span>
+                    </div>
+                  </td>
+                  <td class="px-md py-md">
+                    <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Hostel-C</span>
+                  </td>
+                  <td class="px-md py-md">
+                    <div class="flex flex-col gap-xs">
+                      <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Heavyweight Fleece Blanket</span>
+                      <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted">Full • Thermal Rating 4/5</span>
+                    </div>
+                  </td>
+                  <td class="px-md py-md">
+                    <span data-design-text-token="mono-sm" class="inline-flex px-sm py-xs rounded-sm bg-surface-muted text-on-surface font-mono text-mono-sm tabular-nums">99% Match</span>
+                  </td>
+                  <td class="px-lg py-md text-right">
+                    <span data-status-pill="DON-1039" data-design-text-token="mono-sm" class="inline-flex px-sm py-xs rounded-sm bg-success-container text-on-success-container font-mono text-mono-sm">DELIVERED</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Right Column (40% -> 5 cols of 12): Urgent Night Shelter Demand -->
+        <div class="col-span-5 flex flex-col gap-md">
+          <div class="flex items-center justify-between gap-md">
+            <div>
+              <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface">Urgent Night Shelter Demand</h2>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-muted">Real-time capacity deficits across Hyderabad shelters</p>
+            </div>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-secondary">11°C Tonight</span>
+          </div>
+
+          <div class="flex flex-col gap-lg">
+            <!-- Shelter Card 1: Nampally Night Shelter -->
+            <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-surface-elevated border border-outline rounded-md p-lg flex flex-col gap-md">
+              <header class="flex items-start justify-between gap-sm">
+                <div>
+                  <h3 data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Nampally Night Shelter (4.2 km)</h3>
+                  <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted">Zone: South-Central • Warden: A. Rehman</p>
+                </div>
+                <span data-design-text-token="mono-sm" class="px-sm py-xs rounded-sm bg-warning-container text-on-warning-container font-mono text-mono-sm">10 DEFICIT</span>
+              </header>
+
+              <div class="flex flex-col gap-sm">
+                <div class="flex flex-col gap-xs">
+                  <div class="flex items-center justify-between">
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-secondary">Heavy Jackets (Size L / XL)</span>
+                    <span id="nampally-count" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface tabular-nums">12 / 22 fulfilled</span>
+                  </div>
+                  <div class="w-full h-2 bg-surface-muted rounded-full overflow-hidden">
+                    <div id="nampally-bar" class="h-full bg-warning rounded-full transition-all duration-panel-enter" style="width: 55%;"></div>
+                  </div>
+                </div>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-muted">Priority: 6 Heavy Quilted Jackets, 4 Thermal Blankets</p>
+              </div>
+
+              <footer class="pt-md border-t border-outline flex items-center justify-between gap-sm">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted">Nearest: MVSR Hostel-B</span>
+                <button type="button" data-match-shelter="nampally" class="inline-flex items-center justify-center gap-xs px-md py-sm rounded bg-primary text-on-primary font-label text-label-md hover:opacity-90 transition-opacity duration-state-change ease-state-change">
+                  <span data-design-text-token="label-md">Auto-Match Pledges</span>
+                </button>
+              </footer>
+            </article>
+
+            <!-- Shelter Card 2: Secunderabad Railway Shelter -->
+            <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-surface-elevated border border-outline rounded-md p-lg flex flex-col gap-md">
+              <header class="flex items-start justify-between gap-sm">
+                <div>
+                  <h3 data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Secunderabad Railway Shelter (6.8 km)</h3>
+                  <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted">Zone: North-Rail • Warden: K. Padma</p>
+                </div>
+                <span data-design-text-token="mono-sm" class="px-sm py-xs rounded-sm bg-warning-container text-on-warning-container font-mono text-mono-sm">8 DEFICIT</span>
+              </header>
+
+              <div class="flex flex-col gap-sm">
+                <div class="flex flex-col gap-xs">
+                  <div class="flex items-center justify-between">
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-secondary">Thermal Wool Blankets &amp; Parkas</span>
+                    <span id="secunderabad-count" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface tabular-nums">10 / 18 fulfilled</span>
+                  </div>
+                  <div class="w-full h-2 bg-surface-muted rounded-full overflow-hidden">
+                    <div id="secunderabad-bar" class="h-full bg-warning rounded-full transition-all duration-panel-enter" style="width: 56%;"></div>
+                  </div>
+                </div>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-muted">Priority: 5 Wool Blankets, 3 Insulated Parkas</p>
+              </div>
+
+              <footer class="pt-md border-t border-outline flex items-center justify-between gap-sm">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-muted">Nearest: Hostel-A</span>
+                <button type="button" data-match-shelter="secunderabad" class="inline-flex items-center justify-center gap-xs px-md py-sm rounded bg-primary text-on-primary font-label text-label-md hover:opacity-90 transition-opacity duration-state-change ease-state-change">
+                  <span data-design-text-token="label-md">Auto-Match Pledges</span>
+                </button>
+              </footer>
+            </article>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      var banner = document.getElementById('walkthrough-banner');
+      var stepText = document.getElementById('walkthrough-step-text');
+      var demoBtn = document.getElementById('demo-walkthrough-btn');
+      var closeBtn = document.getElementById('walkthrough-close-btn');
+
+      demoBtn.addEventListener('click', function () {
+        banner.hidden = false;
+        stepText.textContent = 'Step 1/4: Live Hostel Inventory & Shelter Deficits synced via ap-south-1 DynamoDB.';
+      });
+      closeBtn.addEventListener('click', function () {
+        banner.hidden = true;
+      });
+
+      var matchButtons = document.querySelectorAll('[data-match-shelter]');
+      matchButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var shelter = btn.getAttribute('data-match-shelter');
+          if (shelter === 'nampally') {
+            document.getElementById('nampally-count').textContent = '18 / 22 fulfilled';
+            document.getElementById('nampally-bar').style.width = '82%';
+            document.getElementById('nampally-bar').classList.remove('bg-warning');
+            document.getElementById('nampally-bar').classList.add('bg-success');
+            var pill = document.querySelector('[data-status-pill="DON-1042"]');
+            if (pill) {
+              pill.textContent = 'CLAIMED';
+              pill.className = 'inline-flex px-sm py-xs rounded-sm bg-warning-container text-on-warning-container font-mono text-mono-sm';
+            }
+          } else if (shelter === 'secunderabad') {
+            document.getElementById('secunderabad-count').textContent = '15 / 18 fulfilled';
+            document.getElementById('secunderabad-bar').style.width = '83%';
+            document.getElementById('secunderabad-bar').classList.remove('bg-warning');
+            document.getElementById('secunderabad-bar').classList.add('bg-success');
+            var pill2 = document.querySelector('[data-status-pill="DON-1040"]');
+            if (pill2) {
+              pill2.textContent = 'CLAIMED';
+              pill2.className = 'inline-flex px-sm py-xs rounded-sm bg-warning-container text-on-warning-container font-mono text-mono-sm';
+            }
+          }
+          btn.disabled = true;
+          btn.classList.add('opacity-50', 'cursor-not-allowed');
+          btn.querySelector('span').textContent = 'Batch Matched';
+          document.getElementById('kpi-deficit').textContent = '9 items';
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

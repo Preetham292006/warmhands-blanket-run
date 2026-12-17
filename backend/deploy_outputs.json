@@ -1,0 +1,15 @@
+{
+  "region": "ap-south-1",
+  "accountId": "677132534042",
+  "bucketName": "warmhands-uploads-677132534042-ap-south-1",
+  "pledgesTable": "WarmHands-Pledges",
+  "sheltersTable": "WarmHands-Shelters",
+  "dispatchesTable": "WarmHands-Dispatches",
+  "snsTopicArn": "arn:aws:sns:ap-south-1:677132534042:warmhands-dispatch-alerts",
+  "roleArn": "arn:aws:iam::677132534042:role/WarmHands-Lambda-Role",
+  "lambdaArn": "arn:aws:lambda:ap-south-1:677132534042:function:warmhands-api",
+  "apiId": "aowl5pqomf",
+  "apiUrl": "https://aowl5pqomf.execute-api.ap-south-1.amazonaws.com",
+  "amplifyAppId": "d3rg44erd9tgz9",
+  "amplifyUrl": "https://main.d3rg44erd9tgz9.amplifyapp.com"
+}
