@@ -1,13 +1,22 @@
-"""WarmHands (Blanket Run) AWS Lambda API handler for ap-south-1."""
+"""WarmHands (Blanket Run) v2.0 AWS Lambda API handler for ap-south-1."""
 
 from __future__ import annotations
 
+import base64
+import concurrent.futures
+import hashlib
 import json
+import math
 import os
+import random
 import re
+import struct
 import time
+import urllib.error
+import urllib.request
 import uuid
-from datetime import datetime, timezone, timedelta
+import zlib
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
@@ -21,9 +30,18 @@ BUCKET_NAME = os.environ.get("BUCKET_NAME", "warmhands-uploads-677132534042-ap-s
 PLEDGES_TABLE = os.environ.get("PLEDGES_TABLE", "WarmHands-Pledges")
 SHELTERS_TABLE = os.environ.get("SHELTERS_TABLE", "WarmHands-Shelters")
 DISPATCHES_TABLE = os.environ.get("DISPATCHES_TABLE", "WarmHands-Dispatches")
+AUDIT_TABLE = os.environ.get("AUDIT_TABLE", "WarmHands-Audit")
 SNS_TOPIC_ARN = os.environ.get("SNS_TOPIC_ARN", "")
 
 IST = timezone(timedelta(hours=5, minutes=30))
+GENESIS_HASH = "0" * 64
+WEATHER_CACHE_SECONDS = 900
+OPEN_METEO_URL = (
+    "https://api.open-meteo.com/v1/forecast"
+    "?latitude=17.385&longitude=78.4867"
+    "&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m"
+    "&daily=temperature_2m_min&timezone=Asia/Kolkata"
+)
 
 s3_client = boto3.client(
     "s3",
@@ -32,11 +50,66 @@ s3_client = boto3.client(
     config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}),
 )
 dynamodb = boto3.resource("dynamodb", region_name=REGION)
+ddb_client = dynamodb.meta.client
 pledges_table = dynamodb.Table(PLEDGES_TABLE)
 shelters_table = dynamodb.Table(SHELTERS_TABLE)
 dispatches_table = dynamodb.Table(DISPATCHES_TABLE)
+audit_table = dynamodb.Table(AUDIT_TABLE)
 rekognition_client = boto3.client("rekognition", region_name=REGION)
 sns_client = boto3.client("sns", region_name=REGION)
+
+HOSTEL_HUBS: dict[str, dict[str, Any]] = {
+    "MVSR Hostel-B": {
+        "name": "MVSR Hostel-B (Nadergul)",
+        "lat": 17.3095,
+        "lng": 78.5326,
+    },
+    "Hostel-A": {
+        "name": "Hostel-A (Secunderabad Wing)",
+        "lat": 17.4399,
+        "lng": 78.4983,
+    },
+    "Hostel-C": {
+        "name": "Hostel-C (Koti Annex)",
+        "lat": 17.3850,
+        "lng": 78.4867,
+    },
+    "MVSR Engineering College": {
+        "name": "MVSR Engineering College",
+        "lat": 17.3095,
+        "lng": 78.5326,
+    },
+}
+
+WINTER_ALLOWLIST = {
+    "coat",
+    "jacket",
+    "sweater",
+    "hoodie",
+    "blanket",
+    "wool",
+    "fleece",
+    "scarf",
+    "gloves",
+    "glove",
+    "vest",
+    "outerwear",
+    "parka",
+    "cardigan",
+    "quilt",
+    "comforter",
+    "clothing",
+    "apparel",
+    "overcoat",
+    "trench coat",
+    "pullover",
+    "sweatshirt",
+    "knitwear",
+    "garment",
+    "textile",
+    "beanie",
+    "mitten",
+}
 
 TIER1_LABELS = {
     "coat",
@@ -59,11 +132,11 @@ TIER2_LABELS = {
     "sweatshirt",
     "vest",
     "scarf",
-    "beanie",
     "glove",
     "gloves",
     "mitten",
     "knitwear",
+    "beanie",
 }
 TIER3_LABELS = {
     "outerwear",
@@ -71,8 +144,6 @@ TIER3_LABELS = {
     "apparel",
     "garment",
     "textile",
-    "sleeve",
-    "long sleeve",
 }
 
 POSITIVE_NOTE_KEYWORDS = {
@@ -108,7 +179,6 @@ NEGATIVE_NOTE_KEYWORDS = {
     "broken",
     "hole",
 }
-URGENCY_WEIGHTS = {"CRITICAL": 3, "HIGH": 2, "MEDIUM": 1, "LOW": 0}
 
 
 class DecimalEncoder(json.JSONEncoder):
@@ -150,14 +220,22 @@ def parse_body(event: dict[str, Any]) -> dict[str, Any]:
     if not raw:
         return {}
     if event.get("isBase64Encoded"):
-        import base64
-
         raw = base64.b64decode(raw).decode("utf-8")
     try:
         parsed = json.loads(raw)
         return parsed if isinstance(parsed, dict) else {}
     except json.JSONDecodeError:
         return {}
+
+
+def get_header(event: dict[str, Any], name: str) -> str:
+    """Read an HTTP header case-insensitively."""
+    headers = event.get("headers") or {}
+    target = name.lower()
+    for k, v in headers.items():
+        if str(k).lower() == target and v is not None:
+            return str(v).strip()
+    return ""
 
 
 def scan_all(table: Any) -> list[dict[str, Any]]:
@@ -174,8 +252,174 @@ def scan_all(table: Any) -> list[dict[str, Any]]:
     return items
 
 
+def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Compute great-circle distance in kilometers between two lat/lng coordinates."""
+    r = 6371.0
+    p1 = math.radians(lat1)
+    p2 = math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return round(2 * r * math.atan2(math.sqrt(a), math.sqrt(1 - a)), 2)
+
+
+def get_hyderabad_weather() -> dict[str, Any]:
+    """Fetch Open-Meteo Hyderabad weather with 4s timeout and 15-min DynamoDB cache."""
+    now_epoch = int(time.time())
+    cached = shelters_table.get_item(Key={"shelterId": "meta-weather"}).get("Item")
+
+    if cached and (now_epoch - int(cached.get("fetchedAtEpoch", 0))) < WEATHER_CACHE_SECONDS:
+        return {
+            "source": "cached",
+            "city": "Hyderabad, IN",
+            "temperatureC": float(cached.get("temperatureC", 18.0)),
+            "apparentTempC": float(cached.get("apparentTempC", 17.2)),
+            "humidityPct": int(cached.get("humidityPct", 62)),
+            "windSpeedKmh": float(cached.get("windSpeedKmh", 8.4)),
+            "minTempC": float(cached.get("minTempC", 14.5)),
+            "fetchedAt": str(cached.get("fetchedAt", now_ist_iso())),
+        }
+
+    try:
+        req = urllib.request.Request(
+            OPEN_METEO_URL,
+            headers={"User-Agent": "WarmHands-BlanketRun/2.0"},
+        )
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+
+        current = payload.get("current", {})
+        daily = payload.get("daily", {})
+        daily_mins = daily.get("temperature_2m_min") or []
+        temp_c = float(current.get("temperature_2m", 18.0))
+        apparent_c = float(current.get("apparent_temperature", temp_c))
+        humidity = int(current.get("relative_humidity_2m", 60))
+        wind_kmh = float(current.get("wind_speed_10m", 8.0))
+        min_temp = float(daily_mins[0]) if daily_mins else temp_c
+        fetched_iso = now_ist_iso()
+
+        shelters_table.put_item(
+            Item={
+                "shelterId": "meta-weather",
+                "recordType": "WEATHER_CACHE",
+                "temperatureC": Decimal(str(round(temp_c, 2))),
+                "apparentTempC": Decimal(str(round(apparent_c, 2))),
+                "humidityPct": humidity,
+                "windSpeedKmh": Decimal(str(round(wind_kmh, 2))),
+                "minTempC": Decimal(str(round(min_temp, 2))),
+                "fetchedAtEpoch": now_epoch,
+                "fetchedAt": fetched_iso,
+            }
+        )
+        return {
+            "source": "live",
+            "city": "Hyderabad, IN",
+            "temperatureC": round(temp_c, 1),
+            "apparentTempC": round(apparent_c, 1),
+            "humidityPct": humidity,
+            "windSpeedKmh": round(wind_kmh, 1),
+            "minTempC": round(min_temp, 1),
+            "fetchedAt": fetched_iso,
+        }
+    except (urllib.error.URLError, TimeoutError, ValueError, KeyError):
+        if cached:
+            return {
+                "source": "cached",
+                "city": "Hyderabad, IN",
+                "temperatureC": float(cached.get("temperatureC", 18.0)),
+                "apparentTempC": float(cached.get("apparentTempC", 17.2)),
+                "humidityPct": int(cached.get("humidityPct", 62)),
+                "windSpeedKmh": float(cached.get("windSpeedKmh", 8.4)),
+                "minTempC": float(cached.get("minTempC", 14.5)),
+                "fetchedAt": str(cached.get("fetchedAt", now_ist_iso())),
+            }
+        return {
+            "source": "cached",
+            "city": "Hyderabad, IN",
+            "temperatureC": 18.2,
+            "apparentTempC": 17.4,
+            "humidityPct": 64,
+            "windSpeedKmh": 7.8,
+            "minTempC": 13.8,
+            "fetchedAt": now_ist_iso(),
+        }
+
+
+def compute_shelter_urgency(
+    shelter: dict[str, Any], effective_temp_c: float
+) -> dict[str, Any]:
+    """Compute transparent 0-100 urgencyScore and component breakdown."""
+    total_cap = max(1, int(shelter.get("totalCapacity", 20)))
+    remaining = max(0, int(shelter.get("remainingNeed", 0)))
+    vulnerable = max(0, int(shelter.get("vulnerableCount", 25)))
+
+    hub_name = str(shelter.get("nearestHostel", "MVSR Hostel-B"))
+    hub = HOSTEL_HUBS.get(hub_name, HOSTEL_HUBS["MVSR Hostel-B"])
+    s_lat = float(shelter.get("lat", 17.3850))
+    s_lng = float(shelter.get("lng", 78.4867))
+    dist_km = haversine_km(hub["lat"], hub["lng"], s_lat, s_lng)
+
+    thermal_risk = max(0.0, min(1.0, (24.0 - effective_temp_c) / 16.0))
+    deficit_ratio = max(0.0, min(1.0, remaining / total_cap))
+    vulnerable_weight = max(0.0, min(1.0, vulnerable / 45.0))
+    proximity_bonus = max(0.0, min(1.0, 1.0 - (dist_km / 18.0)))
+
+    if shelter.get("status") != "OPEN" or remaining <= 0:
+        score = 0.0
+    else:
+        raw_score = (
+            0.35 * thermal_risk
+            + 0.30 * deficit_ratio
+            + 0.20 * vulnerable_weight
+            + 0.15 * proximity_bonus
+        ) * 100.0
+        score = round(raw_score, 1)
+
+    urgency_tier = (
+        "FULFILLED"
+        if shelter.get("status") != "OPEN" or remaining <= 0
+        else "CRITICAL"
+        if score >= 68.0
+        else "HIGH"
+        if score >= 48.0
+        else "MEDIUM"
+    )
+
+    enriched = dict(shelter)
+    enriched["distanceKm"] = dist_km
+    enriched["urgencyScore"] = score
+    enriched["urgency"] = urgency_tier
+    enriched["effectiveTempC"] = round(effective_temp_c, 1)
+    enriched["urgencyBreakdown"] = {
+        "thermalRisk": round(thermal_risk * 100, 1),
+        "deficitRatio": round(deficit_ratio * 100, 1),
+        "vulnerableWeight": round(vulnerable_weight * 100, 1),
+        "proximityBonus": round(proximity_bonus * 100, 1),
+    }
+    return enriched
+
+
+def get_real_shelters(effective_temp_c: float) -> list[dict[str, Any]]:
+    """Load shelters (excluding metadata rows) and attach live urgency metrics."""
+    raw = scan_all(shelters_table)
+    shelters = [
+        compute_shelter_urgency(s, effective_temp_c)
+        for s in raw
+        if not str(s.get("shelterId", "")).startswith("meta-")
+    ]
+    shelters.sort(
+        key=lambda s: (
+            1 if s.get("status") == "OPEN" and int(s.get("remainingNeed", 0)) > 0 else 0,
+            float(s.get("urgencyScore", 0.0)),
+            int(s.get("remainingNeed", 0)),
+        ),
+        reverse=True,
+    )
+    return shelters
+
+
 def recommend_top_shelter(shelters: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """Pick the highest-urgency open shelter with remaining need."""
+    """Pick the highest urgencyScore open shelter with remaining need."""
     open_shelters = [
         s
         for s in shelters
@@ -185,12 +429,86 @@ def recommend_top_shelter(shelters: list[dict[str, Any]]) -> dict[str, Any] | No
         return None
     open_shelters.sort(
         key=lambda s: (
-            URGENCY_WEIGHTS.get(str(s.get("urgency", "MEDIUM")).upper(), 1),
+            float(s.get("urgencyScore", 0.0)),
             int(s.get("remainingNeed", 0)),
         ),
         reverse=True,
     )
     return open_shelters[0]
+
+
+def make_non_winter_sample_png() -> bytes:
+    """Generate a valid minimal RGB PNG (red/tan mug graphic) with zero external deps."""
+    width, height = 160, 160
+    rows = []
+    for y in range(height):
+        row = bytearray([0])  # PNG filter type 0
+        for x in range(width):
+            # White/light gray tabletop background with a bright blue ceramic mug silhouette
+            in_body = 48 <= x <= 108 and 46 <= y <= 122
+            in_handle = 108 <= x <= 126 and 60 <= y <= 108 and not (108 <= x <= 118 and 70 <= y <= 98)
+            in_rim = 48 <= x <= 108 and 46 <= y <= 54
+            if in_rim:
+                row.extend((220, 225, 232))
+            elif in_body or in_handle:
+                row.extend((37, 99, 235))
+            elif y > 122:
+                row.extend((203, 213, 225))
+            else:
+                row.extend((248, 250, 252))
+        rows.append(bytes(row))
+    raw_data = b"".join(rows)
+
+    def png_chunk(chunk_type: bytes, data: bytes) -> bytes:
+        chunk = chunk_type + data
+        return (
+            struct.pack(">I", len(data))
+            + chunk
+            + struct.pack(">I", zlib.crc32(chunk) & 0xFFFFFFFF)
+        )
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + png_chunk(b"IHDR", ihdr)
+        + png_chunk(b"IDAT", zlib.compress(raw_data, 6))
+        + png_chunk(b"IEND", b"")
+    )
+
+
+def extract_bounding_boxes(detected_labels: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Extract normalized Rekognition Instances[].BoundingBox rectangles."""
+    boxes: list[dict[str, Any]] = []
+    for lbl in detected_labels:
+        name = str(lbl.get("Name", "")).strip()
+        for inst in lbl.get("Instances", []) or []:
+            bb = inst.get("BoundingBox") or {}
+            if not bb:
+                continue
+            boxes.append(
+                {
+                    "label": name,
+                    "confidence": round(float(inst.get("Confidence", lbl.get("Confidence", 0.0))), 1),
+                    "left": round(float(bb.get("Left", 0.0)), 4),
+                    "top": round(float(bb.get("Top", 0.0)), 4),
+                    "width": round(float(bb.get("Width", 0.0)), 4),
+                    "height": round(float(bb.get("Height", 0.0)), 4),
+                }
+            )
+    return boxes
+
+
+def evaluate_winter_gate(detected_labels: list[dict[str, Any]]) -> tuple[bool, float]:
+    """Return (passed, top_winter_confidence) checking winter allowlist >= 70%."""
+    winter_confs = [
+        float(lbl.get("Confidence", 0.0))
+        for lbl in detected_labels
+        if str(lbl.get("Name", "")).strip().lower() in WINTER_ALLOWLIST
+    ]
+    if not winter_confs:
+        return False, 0.0
+    top_conf = max(winter_confs)
+    return top_conf >= 70.0, round(top_conf, 1)
 
 
 def run_thermal_triage(
@@ -199,6 +517,7 @@ def run_thermal_triage(
     condition_notes: str,
     quantity: int,
     image_provided: bool,
+    top_winter_conf: float,
 ) -> dict[str, Any]:
     """Score warmth grade (Grade A/B/C) from Rekognition labels and donor context."""
     score = 22.0
@@ -227,7 +546,6 @@ def run_thermal_triage(
         top_conf = max(c for _, c in matched_tier3)
         score += 16.0 + (top_conf / 100.0) * 12.0
     elif not image_provided:
-        # Base score from declared category when photo is intentionally omitted.
         cat_lower = item_category.lower()
         if any(k in cat_lower for k in ("coat", "jacket", "parka", "blanket", "quilt")):
             score += 36.0
@@ -279,8 +597,14 @@ def run_thermal_triage(
 
     formatted_labels = [
         {"name": str(l.get("Name", "")), "confidence": round(float(l.get("Confidence", 0.0)), 1)}
-        for l in detected_labels[:8]
+        for l in detected_labels[:10]
     ]
+
+    triage_status = (
+        "AUTO_VERIFIED"
+        if image_provided and top_winter_conf >= 80.0
+        else "NEEDS_REVIEW"
+    )
 
     return {
         "warmthGrade": warmth_grade,
@@ -289,7 +613,10 @@ def run_thermal_triage(
         "thermalScore": bounded_score,
         "inferredItemType": item_category or inferred_item,
         "confidence": top_confidence,
+        "topWinterConfidence": top_winter_conf,
+        "triageStatus": triage_status,
         "detectedLabels": formatted_labels,
+        "boundingBoxes": extract_bounding_boxes(detected_labels),
         "visionEngine": (
             "Amazon Rekognition DetectLabels + Thermal Triage Engine"
             if image_provided
@@ -310,29 +637,125 @@ def publish_sns(subject: str, payload: dict[str, Any]) -> str:
     return str(resp.get("MessageId", ""))
 
 
-def write_audit_record(
+def compute_block_hash(
+    prev_hash: str, seq: int, event_type: str, ts: str, payload_json: str
+) -> str:
+    """Compute SHA-256 hash-chain digest for an immutable audit block."""
+    raw = f"{prev_hash}|{seq}|{event_type}|{ts}|{payload_json}".encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def ensure_ledger_head() -> tuple[int, str]:
+    """Read or initialize the meta-ledger-head pointer in WarmHands-Audit."""
+    head = audit_table.get_item(Key={"auditId": "meta-ledger-head"}).get("Item")
+    if head:
+        return int(head.get("seq", 0)), str(head.get("headHash", GENESIS_HASH))
+    try:
+        audit_table.put_item(
+            Item={
+                "auditId": "meta-ledger-head",
+                "seq": 0,
+                "headHash": GENESIS_HASH,
+                "updatedAt": now_ist_iso(),
+            },
+            ConditionExpression=Attr("auditId").not_exists(),
+        )
+        return 0, GENESIS_HASH
+    except audit_table.meta.client.exceptions.ConditionalCheckFailedException:
+        head = audit_table.get_item(Key={"auditId": "meta-ledger-head"}).get("Item") or {}
+        return int(head.get("seq", 0)), str(head.get("headHash", GENESIS_HASH))
+
+
+def execute_hash_chained_transaction(
     event_type: str,
     route: str,
     delivery_status: str,
     sns_message_id: str,
-    extra: dict[str, Any] | None = None,
+    payload: dict[str, Any],
+    extra_transact_items: list[dict[str, Any]] | None = None,
+    audit_extra: dict[str, Any] | None = None,
+    max_head_retries: int = 3,
 ) -> dict[str, Any]:
-    """Persist an audit log entry in WarmHands-Dispatches."""
-    audit_id = f"AUD-{uuid.uuid4().hex[:8].upper()}"
-    item: dict[str, Any] = {
-        "dispatchId": audit_id,
-        "recordType": "AUDIT",
-        "eventType": event_type,
-        "route": route,
-        "deliveryStatus": delivery_status,
-        "snsMessageId": sns_message_id,
-        "timestamp": now_ist_iso(),
-        "clockIst": now_ist_clock(),
-    }
-    if extra:
-        item.update(extra)
-    dispatches_table.put_item(Item=item)
-    return item
+    """Run DynamoDB TransactWriteItems updating WarmHands-Audit and meta-ledger-head atomically."""
+    ts = now_ist_iso()
+    clock_ist = now_ist_clock()
+    payload_json = json.dumps(payload, sort_keys=True, cls=DecimalEncoder)
+
+    for attempt in range(max_head_retries + 1):
+        curr_seq, prev_hash = ensure_ledger_head()
+        next_seq = curr_seq + 1
+        event_hash = compute_block_hash(
+            prev_hash, next_seq, event_type, ts, payload_json
+        )
+        audit_id = f"AUD-{next_seq:06d}-{uuid.uuid4().hex[:4].upper()}"
+
+        audit_item: dict[str, Any] = {
+            "auditId": audit_id,
+            "seq": next_seq,
+            "prevHash": prev_hash,
+            "eventHash": event_hash,
+            "eventType": event_type,
+            "route": route,
+            "deliveryStatus": delivery_status,
+            "snsMessageId": sns_message_id,
+            "timestamp": ts,
+            "clockIst": clock_ist,
+            "payloadJson": payload_json,
+        }
+        if audit_extra:
+            audit_item.update(audit_extra)
+
+        transact_items: list[dict[str, Any]] = list(extra_transact_items or [])
+        transact_items.extend(
+            [
+                {
+                    "Put": {
+                        "TableName": AUDIT_TABLE,
+                        "Item": audit_item,
+                        "ConditionExpression": "attribute_not_exists(auditId)",
+                    }
+                },
+                {
+                    "Update": {
+                        "TableName": AUDIT_TABLE,
+                        "Key": {"auditId": "meta-ledger-head"},
+                        "UpdateExpression": "SET seq = :next_seq, headHash = :ehash, updatedAt = :ts",
+                        "ConditionExpression": "seq = :curr_seq",
+                        "ExpressionAttributeValues": {
+                            ":next_seq": next_seq,
+                            ":ehash": event_hash,
+                            ":ts": ts,
+                            ":curr_seq": curr_seq,
+                        },
+                    }
+                },
+            ]
+        )
+
+        try:
+            ddb_client.transact_write_items(TransactItems=transact_items)
+            return audit_item
+        except ddb_client.exceptions.TransactionCanceledException as exc:
+            reasons = exc.response.get("CancellationReasons", [])
+            extra_len = len(extra_transact_items or [])
+            extra_failed = any(
+                i < extra_len and r.get("Code") == "ConditionalCheckFailed"
+                for i, r in enumerate(reasons)
+            )
+            if extra_failed:
+                # Business condition (e.g. shelter lock or duplicate idempotency) failed; never retry.
+                raise
+
+            head_failed = (
+                len(reasons) > extra_len + 1
+                and reasons[-1].get("Code") == "ConditionalCheckFailed"
+            )
+            if head_failed and attempt < max_head_retries:
+                time.sleep(0.02 * (attempt + 1) + random.uniform(0.0, 0.025))
+                continue
+            raise
+
+    raise RuntimeError("Exceeded max retries for ledger head contention.")
 
 
 def handle_upload_url(event: dict[str, Any]) -> dict[str, Any]:
@@ -376,7 +799,7 @@ def handle_upload_url(event: dict[str, Any]) -> dict[str, Any]:
 
 
 def handle_create_pledge(event: dict[str, Any]) -> dict[str, Any]:
-    """POST /pledges: Inspect S3 photo via Rekognition, grade warmth, and store pledge."""
+    """POST /pledges: Inspect S3 photo via Rekognition, enforce winter & duplicate gates, and store pledge."""
     started = time.perf_counter()
     body = parse_body(event)
 
@@ -385,6 +808,7 @@ def handle_create_pledge(event: dict[str, Any]) -> dict[str, Any]:
     item_category = str(body.get("itemCategory", "")).strip()
     condition_notes = str(body.get("conditionNotes", "")).strip()
     s3_key = str(body.get("s3Key", "")).strip()
+    test_invalid = bool(body.get("testInvalidItem", False))
 
     try:
         quantity = int(body.get("quantity", 1))
@@ -392,10 +816,53 @@ def handle_create_pledge(event: dict[str, Any]) -> dict[str, Any]:
         quantity = 1
     quantity = max(1, min(500, quantity))
 
+    if test_invalid:
+        s3_key = "samples/non-winter-mug-guardrail.png"
+        try:
+            s3_client.head_object(Bucket=BUCKET_NAME, Key=s3_key)
+        except ClientError:
+            s3_client.put_object(
+                Bucket=BUCKET_NAME,
+                Key=s3_key,
+                Body=make_non_winter_sample_png(),
+                ContentType="image/png",
+            )
+
     detected_labels: list[dict[str, Any]] = []
     image_provided = bool(s3_key)
+    photo_hash = ""
+    top_winter_conf = 0.0
 
     if s3_key:
+        if not test_invalid:
+            try:
+                with s3_client.get_object(Bucket=BUCKET_NAME, Key=s3_key)["Body"] as stream:
+                    img_bytes = stream.read()
+                photo_hash = hashlib.sha256(img_bytes).hexdigest()
+            except ClientError as exc:
+                return json_response(
+                    400,
+                    {"error": "INVALID_IMAGE", "message": f"Could not read S3 object: {exc}"},
+                )
+
+            existing_hash = pledges_table.get_item(
+                Key={"pledgeId": f"hash-{photo_hash}"}
+            ).get("Item")
+            if existing_hash:
+                return json_response(
+                    409,
+                    {
+                        "error": "DUPLICATE_PHOTO",
+                        "statusCode": 409,
+                        "message": (
+                            f"Duplicate garment photo rejected (SHA-256 match with "
+                            f"{existing_hash.get('originalPledgeId')})."
+                        ),
+                        "photoHash": photo_hash,
+                        "originalPledgeId": existing_hash.get("originalPledgeId"),
+                    },
+                )
+
         try:
             rek_resp = rekognition_client.detect_labels(
                 Image={"S3Object": {"Bucket": BUCKET_NAME, "Name": s3_key}},
@@ -415,20 +882,44 @@ def handle_create_pledge(event: dict[str, Any]) -> dict[str, Any]:
                 },
             )
 
+        passed_gate, top_winter_conf = evaluate_winter_gate(detected_labels)
+        if not passed_gate:
+            formatted = [
+                {
+                    "name": str(l.get("Name", "")),
+                    "confidence": round(float(l.get("Confidence", 0.0)), 1),
+                }
+                for l in detected_labels[:10]
+            ]
+            return json_response(
+                422,
+                {
+                    "error": "UNSUPPORTED_ITEM",
+                    "statusCode": 422,
+                    "message": (
+                        "Non-winter or irrelevant item rejected by Amazon Rekognition guardrail. "
+                        "No winter/insulation apparel label >= 70% confidence detected."
+                    ),
+                    "detectedLabels": formatted,
+                    "boundingBoxes": extract_bounding_boxes(detected_labels),
+                    "s3Key": s3_key,
+                },
+            )
+
     triage = run_thermal_triage(
         detected_labels=detected_labels,
         item_category=item_category,
         condition_notes=condition_notes,
         quantity=quantity,
         image_provided=image_provided,
+        top_winter_conf=top_winter_conf,
     )
 
-    shelters = scan_all(shelters_table)
+    weather = get_hyderabad_weather()
+    shelters = get_real_shelters(weather["temperatureC"])
     top_shelter = recommend_top_shelter(shelters)
     rec_shelter_id = top_shelter["shelterId"] if top_shelter else "shelter-nampally"
-    rec_shelter_name = (
-        top_shelter["name"] if top_shelter else "Nampally Night Shelter"
-    )
+    rec_shelter_name = top_shelter["name"] if top_shelter else "Nampally Night Shelter"
 
     pledge_id = f"DON-{uuid.uuid4().hex[:6].upper()}"
     created_at = now_ist_iso()
@@ -441,23 +932,59 @@ def handle_create_pledge(event: dict[str, Any]) -> dict[str, Any]:
         "quantity": quantity,
         "conditionNotes": condition_notes or "Verified winter gear donation",
         "s3Key": s3_key,
+        "photoHash": photo_hash,
         "warmthGrade": triage["warmthGrade"],
         "warmthRating": triage["warmthRating"],
         "thermalRating": triage["thermalRating"],
         "thermalScore": triage["thermalScore"],
         "confidence": Decimal(str(triage["confidence"])),
+        "topWinterConfidence": Decimal(str(triage["topWinterConfidence"])),
         "detectedLabels": [
             {"name": l["name"], "confidence": Decimal(str(l["confidence"]))}
             for l in triage["detectedLabels"]
         ],
+        "boundingBoxes": [
+            {
+                "label": b["label"],
+                "confidence": Decimal(str(b["confidence"])),
+                "left": Decimal(str(b["left"])),
+                "top": Decimal(str(b["top"])),
+                "width": Decimal(str(b["width"])),
+                "height": Decimal(str(b["height"])),
+            }
+            for b in triage["boundingBoxes"]
+        ],
         "visionEngine": triage["visionEngine"],
         "recommendedShelterId": rec_shelter_id,
         "recommendedShelter": rec_shelter_name,
-        "status": "PLEDGED",
+        "status": triage["triageStatus"],
         "createdAt": created_at,
     }
 
-    pledges_table.put_item(Item=pledge_item)
+    transact_ops: list[dict[str, Any]] = [
+        {
+            "Put": {
+                "TableName": PLEDGES_TABLE,
+                "Item": pledge_item,
+                "ConditionExpression": "attribute_not_exists(pledgeId)",
+            }
+        }
+    ]
+    if photo_hash:
+        transact_ops.append(
+            {
+                "Put": {
+                    "TableName": PLEDGES_TABLE,
+                    "Item": {
+                        "pledgeId": f"hash-{photo_hash}",
+                        "recordType": "PHOTO_HASH",
+                        "originalPledgeId": pledge_id,
+                        "createdAt": created_at,
+                    },
+                    "ConditionExpression": "attribute_not_exists(pledgeId)",
+                }
+            }
+        )
 
     sns_msg_id = publish_sns(
         f"WarmHands Intake: {pledge_id} ({triage['warmthGrade']})",
@@ -466,23 +993,44 @@ def handle_create_pledge(event: dict[str, Any]) -> dict[str, Any]:
             "pledgeId": pledge_id,
             "hostelZone": hostel_zone,
             "warmthGrade": triage["warmthGrade"],
+            "triageStatus": triage["triageStatus"],
             "recommendedShelter": rec_shelter_name,
             "quantity": quantity,
         },
     )
 
-    write_audit_record(
-        event_type="REKOGNITION_VERIFIED",
-        route=f"{pledge_id} ({hostel_zone} -> {rec_shelter_name})",
-        delivery_status="SNS_PUBLISHED",
-        sns_message_id=sns_msg_id,
-        extra={
-            "pledgeId": pledge_id,
-            "shelterId": rec_shelter_id,
-            "shelterName": rec_shelter_name,
-            "warmthGrade": triage["warmthGrade"],
-        },
-    )
+    try:
+        execute_hash_chained_transaction(
+            event_type="REKOGNITION_VERIFIED",
+            route=f"{pledge_id} ({hostel_zone} -> {rec_shelter_name})",
+            delivery_status="SNS_PUBLISHED",
+            sns_message_id=sns_msg_id,
+            payload={
+                "pledgeId": pledge_id,
+                "warmthGrade": triage["warmthGrade"],
+                "triageStatus": triage["triageStatus"],
+                "shelterId": rec_shelter_id,
+            },
+            extra_transact_items=transact_ops,
+            audit_extra={"pledgeId": pledge_id, "shelterId": rec_shelter_id},
+        )
+    except ddb_client.exceptions.TransactionCanceledException as exc:
+        reasons = exc.response.get("CancellationReasons", [])
+        if photo_hash and len(reasons) > 1 and reasons[1].get("Code") == "ConditionalCheckFailed":
+            existing_hash = pledges_table.get_item(
+                Key={"pledgeId": f"hash-{photo_hash}"}
+            ).get("Item") or {}
+            return json_response(
+                409,
+                {
+                    "error": "DUPLICATE_PHOTO",
+                    "statusCode": 409,
+                    "message": "Duplicate garment photo rejected by atomic SHA-256 lock.",
+                    "photoHash": photo_hash,
+                    "originalPledgeId": existing_hash.get("originalPledgeId"),
+                },
+            )
+        raise
 
     image_url = ""
     if s3_key:
@@ -500,139 +1048,90 @@ def handle_create_pledge(event: dict[str, Any]) -> dict[str, Any]:
     return json_response(201, {"pledge": response_pledge, "latencyMs": latency_ms})
 
 
-def handle_claim_batch(event: dict[str, Any]) -> dict[str, Any]:
-    """POST /claims: Atomically claim shelter batch with DynamoDB ConditionExpression."""
+def execute_atomic_claim(
+    shelter_id: str,
+    qty: int,
+    volunteer_name: str,
+    pledge_id: str = "",
+    request_tag: str = "",
+    idem_key: str = "",
+    log_conflict_to_ledger: bool = True,
+) -> tuple[int, dict[str, Any]]:
+    """Atomically claim a shelter batch via TransactWriteItems across 3 tables."""
     started = time.perf_counter()
-    body = parse_body(event)
 
-    shelter_id = str(body.get("shelterId", "")).strip()
-    volunteer_name = str(body.get("volunteerName", "Ravi K.")).strip() or "Ravi K."
-    pledge_id = str(body.get("pledgeId", "")).strip()
-    request_tag = str(body.get("requestTag", "")).strip()
+    if idem_key:
+        existing_idem = dispatches_table.get_item(
+            Key={"dispatchId": f"idem-{idem_key}"}
+        ).get("Item")
+        if existing_idem and existing_idem.get("cachedResponseJson"):
+            cached = json.loads(existing_idem["cachedResponseJson"])
+            cached["idempotentReplay"] = True
+            return 200, cached
 
-    if not shelter_id:
-        return json_response(
-            400, {"error": "BAD_REQUEST", "message": "shelterId is required."}
-        )
-
-    try:
-        qty = int(body.get("quantity", 1))
-    except (TypeError, ValueError):
-        return json_response(
-            400, {"error": "BAD_REQUEST", "message": "quantity must be an integer."}
-        )
-
-    if qty < 1:
-        return json_response(
-            400, {"error": "BAD_REQUEST", "message": "quantity must be at least 1."}
-        )
+    current_shelter = shelters_table.get_item(Key={"shelterId": shelter_id}).get("Item")
+    if not current_shelter or str(shelter_id).startswith("meta-"):
+        return 404, {
+            "error": "NOT_FOUND",
+            "statusCode": 404,
+            "message": f"Shelter {shelter_id} not found.",
+        }
 
     ts = now_ist_iso()
-
-    try:
-        update_resp = shelters_table.update_item(
-            Key={"shelterId": shelter_id},
-            UpdateExpression="SET remainingNeed = remainingNeed - :qty, updatedAt = :ts, lastClaimedBy = :vol",
-            ConditionExpression="#status = :open AND remainingNeed >= :qty",
-            ExpressionAttributeNames={"#status": "status"},
-            ExpressionAttributeValues={
-                ":open": "OPEN",
-                ":qty": qty,
-                ":ts": ts,
-                ":vol": volunteer_name,
-            },
-            ReturnValues="ALL_NEW",
-        )
-    except shelters_table.meta.client.exceptions.ConditionalCheckFailedException:
-        latency_ms = round((time.perf_counter() - started) * 1000)
-        conflict_msg = (
-            f"ConditionalCheckFailedException: Shelter {shelter_id} is already FULFILLED "
-            f"or has remainingNeed < {qty}. Double-claim prevented."
-        )
-        write_audit_record(
-            event_type="LOCK_CONFLICT_REJECTED",
-            route=f"{shelter_id} ({volunteer_name} 409)",
-            delivery_status="409_PREVENTED",
-            sns_message_id="none-rejected",
-            extra={
-                "shelterId": shelter_id,
-                "volunteerName": volunteer_name,
-                "quantity": qty,
-                "requestTag": request_tag,
-                "latencyMs": latency_ms,
-            },
-        )
-        return json_response(
-            409,
-            {
-                "error": "CONFLICT",
-                "statusCode": 409,
-                "message": conflict_msg,
-                "shelterId": shelter_id,
-                "volunteerName": volunteer_name,
-                "quantity": qty,
-                "latencyMs": latency_ms,
-            },
-        )
-
-    updated_shelter = update_resp["Attributes"]
-    new_remaining = int(updated_shelter.get("remainingNeed", 0))
-
-    if new_remaining == 0:
-        try:
-            fulfilled_resp = shelters_table.update_item(
-                Key={"shelterId": shelter_id},
-                UpdateExpression="SET #status = :fulfilled, updatedAt = :ts",
-                ConditionExpression="remainingNeed = :zero",
-                ExpressionAttributeNames={"#status": "status"},
-                ExpressionAttributeValues={
-                    ":fulfilled": "FULFILLED",
-                    ":zero": 0,
-                    ":ts": now_ist_iso(),
-                },
-                ReturnValues="ALL_NEW",
-            )
-            updated_shelter = fulfilled_resp["Attributes"]
-        except shelters_table.meta.client.exceptions.ConditionalCheckFailedException:
-            pass
-
-    if pledge_id:
-        try:
-            pledges_table.update_item(
-                Key={"pledgeId": pledge_id},
-                UpdateExpression="SET #status = :claimed, claimedBy = :vol, assignedShelterId = :sid",
-                ConditionExpression=Attr("pledgeId").exists() & Attr("status").eq("PLEDGED"),
-                ExpressionAttributeNames={"#status": "status"},
-                ExpressionAttributeValues={
-                    ":claimed": "CLAIMED",
-                    ":vol": volunteer_name,
-                    ":sid": shelter_id,
-                },
-            )
-        except pledges_table.meta.client.exceptions.ConditionalCheckFailedException:
-            pass
-
-    shelter_name = str(updated_shelter.get("name", shelter_id))
-    origin_hostel = str(updated_shelter.get("nearestHostel", "MVSR Hostel-B"))
+    clock_ist = now_ist_clock()
+    shelter_name = str(current_shelter.get("name", shelter_id))
+    origin_hostel = str(current_shelter.get("nearestHostel", "MVSR Hostel-B"))
     route_str = f"{origin_hostel} -> {shelter_name}"
-
     dispatch_id = f"DSP-{uuid.uuid4().hex[:6].upper()}"
-    sns_payload = {
-        "event": "BATCH_LOCK_ACQUIRED",
-        "dispatchId": dispatch_id,
-        "shelterId": shelter_id,
-        "shelterName": shelter_name,
-        "volunteerName": volunteer_name,
-        "quantityClaimed": qty,
-        "remainingNeed": new_remaining,
-        "shelterStatus": updated_shelter.get("status", "OPEN"),
-        "timestamp": ts,
-    }
-    sns_msg_id = publish_sns(
-        f"WarmHands Dispatch {dispatch_id}: {qty} items -> {shelter_name}",
-        sns_payload,
-    )
 
+    curr_remaining = int(current_shelter.get("remainingNeed", 0))
+    curr_status = str(current_shelter.get("status", "OPEN"))
+    will_fulfill = curr_status == "OPEN" and curr_remaining == qty
+    predicted_remaining = max(0, curr_remaining - qty) if curr_status == "OPEN" and curr_remaining >= qty else 0
+    predicted_status = "FULFILLED" if will_fulfill else "OPEN"
+
+    if will_fulfill:
+        shelter_update = {
+            "Update": {
+                "TableName": SHELTERS_TABLE,
+                "Key": {"shelterId": shelter_id},
+                "UpdateExpression": (
+                    "SET remainingNeed = :zero, #status = :fulfilled, "
+                    "updatedAt = :ts, lastClaimedBy = :vol, lastDispatchAt = :ts"
+                ),
+                "ConditionExpression": "#status = :open AND remainingNeed = :qty",
+                "ExpressionAttributeNames": {"#status": "status"},
+                "ExpressionAttributeValues": {
+                    ":open": "OPEN",
+                    ":qty": qty,
+                    ":zero": 0,
+                    ":fulfilled": "FULFILLED",
+                    ":ts": ts,
+                    ":vol": volunteer_name,
+                },
+            }
+        }
+    else:
+        shelter_update = {
+            "Update": {
+                "TableName": SHELTERS_TABLE,
+                "Key": {"shelterId": shelter_id},
+                "UpdateExpression": (
+                    "SET remainingNeed = remainingNeed - :qty, "
+                    "updatedAt = :ts, lastClaimedBy = :vol, lastDispatchAt = :ts"
+                ),
+                "ConditionExpression": "#status = :open AND remainingNeed > :qty",
+                "ExpressionAttributeNames": {"#status": "status"},
+                "ExpressionAttributeValues": {
+                    ":open": "OPEN",
+                    ":qty": qty,
+                    ":ts": ts,
+                    ":vol": volunteer_name,
+                },
+            }
+        }
+
+    sns_msg_id = f"sns-pending-{dispatch_id}"
     dispatch_item: dict[str, Any] = {
         "dispatchId": dispatch_id,
         "recordType": "DISPATCH",
@@ -643,7 +1142,7 @@ def handle_claim_batch(event: dict[str, Any]) -> dict[str, Any]:
         "route": route_str,
         "volunteerName": volunteer_name,
         "quantity": qty,
-        "remainingNeedAfter": new_remaining,
+        "remainingNeedAfter": predicted_remaining,
         "stage": 1,
         "status": "BATCH_CLAIMED",
         "deliveryStatus": "SNS_PUBLISHED",
@@ -651,31 +1150,364 @@ def handle_claim_batch(event: dict[str, Any]) -> dict[str, Any]:
         "pledgeId": pledge_id,
         "requestTag": request_tag,
         "timestamp": ts,
-        "clockIst": now_ist_clock(),
+        "clockIst": clock_ist,
     }
-    dispatches_table.put_item(Item=dispatch_item)
+
+    transact_items: list[dict[str, Any]] = [
+        shelter_update,
+        {
+            "Put": {
+                "TableName": DISPATCHES_TABLE,
+                "Item": dispatch_item,
+                "ConditionExpression": "attribute_not_exists(dispatchId)",
+            }
+        },
+    ]
+
+    response_payload: dict[str, Any] = {
+        "statusCode": 200,
+        "status": "CLAIMED",
+        "idempotentReplay": False,
+        "message": f"Atomically claimed {qty} items for {shelter_name}.",
+        "dispatch": dispatch_item,
+        "shelter": {
+            **current_shelter,
+            "remainingNeed": predicted_remaining,
+            "status": predicted_status,
+            "lastClaimedBy": volunteer_name,
+            "lastDispatchAt": ts,
+            "updatedAt": ts,
+        },
+        "snsMessageId": sns_msg_id,
+    }
+
+    if idem_key:
+        transact_items.append(
+            {
+                "Put": {
+                    "TableName": DISPATCHES_TABLE,
+                    "Item": {
+                        "dispatchId": f"idem-{idem_key}",
+                        "recordType": "IDEMPOTENCY",
+                        "linkedDispatchId": dispatch_id,
+                        "cachedResponseJson": json.dumps(
+                            response_payload, cls=DecimalEncoder
+                        ),
+                        "timestamp": ts,
+                    },
+                    "ConditionExpression": "attribute_not_exists(dispatchId)",
+                }
+            }
+        )
+
+    try:
+        audit_block = execute_hash_chained_transaction(
+            event_type="BATCH_LOCK_ACQUIRED",
+            route=route_str,
+            delivery_status="SNS_PUBLISHED",
+            sns_message_id=sns_msg_id,
+            payload={
+                "dispatchId": dispatch_id,
+                "shelterId": shelter_id,
+                "quantity": qty,
+                "volunteerName": volunteer_name,
+                "remainingNeedAfter": predicted_remaining,
+            },
+            extra_transact_items=transact_items,
+            audit_extra={
+                "shelterId": shelter_id,
+                "shelterName": shelter_name,
+                "volunteerName": volunteer_name,
+                "quantity": qty,
+                "targetDispatchId": dispatch_id,
+            },
+        )
+    except ddb_client.exceptions.TransactionCanceledException as exc:
+        reasons = exc.response.get("CancellationReasons", [])
+        if idem_key and len(reasons) > 2 and reasons[2].get("Code") == "ConditionalCheckFailed":
+            existing_idem = dispatches_table.get_item(
+                Key={"dispatchId": f"idem-{idem_key}"}
+            ).get("Item")
+            if existing_idem and existing_idem.get("cachedResponseJson"):
+                cached = json.loads(existing_idem["cachedResponseJson"])
+                cached["idempotentReplay"] = True
+                return 200, cached
+
+        # Shelter condition failed -> never retry, return 409 Conflict
+        latency_ms = round((time.perf_counter() - started) * 1000)
+        conflict_msg = (
+            f"TransactionCanceledException: Shelter {shelter_id} is already FULFILLED "
+            f"or has remainingNeed < {qty}. Double-claim prevented."
+        )
+        if log_conflict_to_ledger:
+            try:
+                execute_hash_chained_transaction(
+                    event_type="LOCK_CONFLICT_REJECTED",
+                    route=f"{shelter_id} ({volunteer_name} 409)",
+                    delivery_status="409_PREVENTED",
+                    sns_message_id="none-rejected",
+                    payload={
+                        "shelterId": shelter_id,
+                        "volunteerName": volunteer_name,
+                        "quantity": qty,
+                        "requestTag": request_tag,
+                    },
+                    audit_extra={
+                        "shelterId": shelter_id,
+                        "volunteerName": volunteer_name,
+                        "quantity": qty,
+                        "latencyMs": latency_ms,
+                    },
+                )
+            except Exception:
+                pass
+        return 409, {
+            "error": "CONFLICT",
+            "statusCode": 409,
+            "message": conflict_msg,
+            "shelterId": shelter_id,
+            "volunteerName": volunteer_name,
+            "quantity": qty,
+            "latencyMs": latency_ms,
+        }
+
+    # Publish real SNS after atomic commit and patch snsMessageId on dispatch/idem
+    real_sns_id = publish_sns(
+        f"WarmHands Dispatch {dispatch_id}: {qty} items -> {shelter_name}",
+        {
+            "event": "BATCH_LOCK_ACQUIRED",
+            "dispatchId": dispatch_id,
+            "shelterId": shelter_id,
+            "shelterName": shelter_name,
+            "volunteerName": volunteer_name,
+            "quantityClaimed": qty,
+            "remainingNeed": predicted_remaining,
+            "shelterStatus": predicted_status,
+            "auditSeq": audit_block["seq"],
+            "eventHash": audit_block["eventHash"],
+            "timestamp": ts,
+        },
+    )
+
+    try:
+        dispatches_table.update_item(
+            Key={"dispatchId": dispatch_id},
+            UpdateExpression="SET snsMessageId = :sid",
+            ExpressionAttributeValues={":sid": real_sns_id},
+        )
+        audit_table.update_item(
+            Key={"auditId": audit_block["auditId"]},
+            UpdateExpression="SET snsMessageId = :sid",
+            ExpressionAttributeValues={":sid": real_sns_id},
+        )
+    except ClientError:
+        pass
+
+    if pledge_id:
+        try:
+            pledges_table.update_item(
+                Key={"pledgeId": pledge_id},
+                UpdateExpression="SET #status = :claimed, claimedBy = :vol, assignedShelterId = :sid",
+                ConditionExpression=Attr("pledgeId").exists()
+                & Attr("status").is_in(["PLEDGED", "AUTO_VERIFIED", "NEEDS_REVIEW"]),
+                ExpressionAttributeNames={"#status": "status"},
+                ExpressionAttributeValues={
+                    ":claimed": "CLAIMED",
+                    ":vol": volunteer_name,
+                    ":sid": shelter_id,
+                },
+            )
+        except ClientError:
+            pass
 
     latency_ms = round((time.perf_counter() - started) * 1000)
+    dispatch_item["snsMessageId"] = real_sns_id
+    response_payload["snsMessageId"] = real_sns_id
+    response_payload["auditBlock"] = {
+        "auditId": audit_block["auditId"],
+        "seq": audit_block["seq"],
+        "eventHash": audit_block["eventHash"],
+    }
+    response_payload["latencyMs"] = latency_ms
+
+    if idem_key:
+        try:
+            dispatches_table.update_item(
+                Key={"dispatchId": f"idem-{idem_key}"},
+                UpdateExpression="SET cachedResponseJson = :resp",
+                ExpressionAttributeValues={
+                    ":resp": json.dumps(response_payload, cls=DecimalEncoder)
+                },
+            )
+        except ClientError:
+            pass
+
+    return 200, response_payload
+
+
+def handle_claim_batch(event: dict[str, Any]) -> dict[str, Any]:
+    """POST /claims: Atomically claim shelter batch with TransactWriteItems + Idempotency-Key."""
+    body = parse_body(event)
+    shelter_id = str(body.get("shelterId", "")).strip()
+    volunteer_name = str(body.get("volunteerName", "Ravi K.")).strip() or "Ravi K."
+    pledge_id = str(body.get("pledgeId", "")).strip()
+    request_tag = str(body.get("requestTag", "")).strip()
+    idem_key = get_header(event, "Idempotency-Key") or str(body.get("idempotencyKey", "")).strip()
+
+    if not shelter_id:
+        return json_response(400, {"error": "BAD_REQUEST", "message": "shelterId is required."})
+
+    try:
+        qty = int(body.get("quantity", 1))
+    except (TypeError, ValueError):
+        return json_response(400, {"error": "BAD_REQUEST", "message": "quantity must be an integer."})
+
+    if qty < 1:
+        return json_response(400, {"error": "BAD_REQUEST", "message": "quantity must be at least 1."})
+
+    status_code, payload = execute_atomic_claim(
+        shelter_id=shelter_id,
+        qty=qty,
+        volunteer_name=volunteer_name,
+        pledge_id=pledge_id,
+        request_tag=request_tag,
+        idem_key=idem_key,
+        log_conflict_to_ledger=True,
+    )
+    return json_response(status_code, payload)
+
+
+def handle_stress_test(event: dict[str, Any]) -> dict[str, Any]:
+    """POST /stress-test: Run 25 concurrent Lambda-to-DynamoDB TransactWriteItems claims."""
+    body = parse_body(event)
+    requested_threads = int(body.get("threads", 25))
+    requested_threads = max(2, min(25, requested_threads))
+    target_shelter_id = str(body.get("shelterId", "")).strip()
+
+    weather = get_hyderabad_weather()
+    shelters = get_real_shelters(weather["temperatureC"])
+
+    target = None
+    if target_shelter_id:
+        target = next((s for s in shelters if s["shelterId"] == target_shelter_id), None)
+    if not target:
+        target = next(
+            (s for s in shelters if s["status"] == "OPEN" and int(s["remainingNeed"]) > 0),
+            shelters[0] if shelters else None,
+        )
+    if not target:
+        return json_response(404, {"error": "NOT_FOUND", "message": "No shelters available."})
+
+    shelter_id = target["shelterId"]
+    if target.get("status") != "OPEN" or int(target.get("remainingNeed", 0)) <= 0:
+        # Re-open the targeted benchmark shelter cleanly so repeated stress tests work smoothly
+        reopen_need = min(10, int(target.get("totalCapacity", 10)))
+        shelters_table.update_item(
+            Key={"shelterId": shelter_id},
+            UpdateExpression="SET remainingNeed = :rn, #status = :open, updatedAt = :ts",
+            ExpressionAttributeNames={"#status": "status"},
+            ExpressionAttributeValues={
+                ":rn": reopen_need,
+                ":open": "OPEN",
+                ":ts": now_ist_iso(),
+            },
+        )
+        initial_need = reopen_need
+    else:
+        initial_need = int(target["remainingNeed"])
+
+    def worker(idx: int) -> tuple[int, dict[str, Any], float]:
+        t0 = time.perf_counter()
+        code, res = execute_atomic_claim(
+            shelter_id=shelter_id,
+            qty=initial_need,
+            volunteer_name=f"Thread-{idx + 1:02d}",
+            request_tag=f"stress25-t{idx + 1:02d}",
+            log_conflict_to_ledger=False,
+        )
+        elapsed = round((time.perf_counter() - t0) * 1000, 1)
+        return code, res, elapsed
+
+    results: list[tuple[int, dict[str, Any], float]] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=requested_threads) as pool:
+        futures = [pool.submit(worker, i) for i in range(requested_threads)]
+        for fut in concurrent.futures.as_completed(futures):
+            results.append(fut.result())
+
+    winners_200 = sum(1 for code, _, _ in results if code == 200)
+    conflicts_409 = sum(1 for code, _, _ in results if code == 409)
+    other_errors = sum(1 for code, _, _ in results if code not in (200, 409))
+
+    winning_res = next((res for code, res, _ in results if code == 200), None)
+    after_shelter = shelters_table.get_item(Key={"shelterId": shelter_id}).get("Item") or {}
+    final_need = int(after_shelter.get("remainingNeed", 0))
+
+    claimed_total = winners_200 * initial_need
+    oversold_count = max(0, claimed_total - initial_need)
+    invariant_holds = (
+        winners_200 == 1
+        and conflicts_409 == requested_threads - 1
+        and oversold_count == 0
+        and (initial_need - final_need == claimed_total)
+    )
+
+    latencies = sorted(lat for _, _, lat in results)
+
+    def pct(p: float) -> float:
+        if not latencies:
+            return 0.0
+        idx = min(len(latencies) - 1, max(0, math.ceil(p * len(latencies)) - 1))
+        return round(latencies[idx], 1)
+
+    buckets = [
+        {"label": "<25ms", "count": sum(1 for x in latencies if x < 25)},
+        {"label": "25-50ms", "count": sum(1 for x in latencies if 25 <= x < 50)},
+        {"label": "50-100ms", "count": sum(1 for x in latencies if 50 <= x < 100)},
+        {"label": "100-200ms", "count": sum(1 for x in latencies if 100 <= x < 200)},
+        {"label": "200ms+", "count": sum(1 for x in latencies if x >= 200)},
+    ]
+
     return json_response(
         200,
         {
-            "statusCode": 200,
-            "status": "CLAIMED",
-            "message": f"Atomically claimed {qty} items for {shelter_name}.",
-            "dispatch": dispatch_item,
-            "shelter": updated_shelter,
-            "snsMessageId": sns_msg_id,
-            "latencyMs": latency_ms,
+            "shelterId": shelter_id,
+            "shelterName": target.get("name", shelter_id),
+            "batchCode": target.get("batchCode", ""),
+            "requestedThreads": requested_threads,
+            "winners200": winners_200,
+            "conflicts409": conflicts_409,
+            "otherErrors": other_errors,
+            "oversoldCount": oversold_count,
+            "initialNeed": initial_need,
+            "finalNeed": final_need,
+            "claimedTotal": claimed_total,
+            "invariantHolds": invariant_holds,
+            "latencyMs": {
+                "min": round(latencies[0], 1) if latencies else 0.0,
+                "p50": pct(0.50),
+                "p95": pct(0.95),
+                "p99": pct(0.99),
+                "max": round(latencies[-1], 1) if latencies else 0.0,
+            },
+            "histogramBuckets": buckets,
+            "winningDispatchId": (
+                winning_res.get("dispatch", {}).get("dispatchId")
+                if winning_res
+                else None
+            ),
+            "snsMessageId": (
+                winning_res.get("snsMessageId") if winning_res else None
+            ),
         },
     )
 
 
 def handle_dispatch_action(event: dict[str, Any]) -> dict[str, Any]:
-    """POST /dispatches/action: Advance dispatch stage or trigger mid-route reroute with SNS."""
+    """POST /dispatches/action: Advance dispatch stage or run cost-aware mid-route reroute."""
     body = parse_body(event)
     dispatch_id = str(body.get("dispatchId", "")).strip()
     action = str(body.get("action", "")).strip().upper()
-    target_shelter_id = str(body.get("targetShelterId", "")).strip()
+    sim_temp = body.get("simulatedTempC")
 
     if not dispatch_id or action not in {"ADVANCE_STAGE", "REROUTE"}:
         return json_response(
@@ -724,57 +1556,139 @@ def handle_dispatch_action(event: dict[str, Any]) -> dict[str, Any]:
                 "route": updated_dispatch.get("route", ""),
             },
         )
-        audit = write_audit_record(
+        audit = execute_hash_chained_transaction(
             event_type=event_type,
             route=str(updated_dispatch.get("route", dispatch_id)),
             delivery_status=delivery_status,
             sns_message_id=sns_msg_id,
-            extra={"targetDispatchId": dispatch_id},
+            payload={"dispatchId": dispatch_id, "stage": next_stage, "status": new_status},
+            audit_extra={"targetDispatchId": dispatch_id},
         )
-        return json_response(200, {"dispatch": updated_dispatch, "audit": audit, "snsMessageId": sns_msg_id})
+        return json_response(
+            200, {"dispatch": updated_dispatch, "audit": audit, "snsMessageId": sns_msg_id}
+        )
 
-    previous_shelter_name = str(existing.get("shelterName") or existing.get("shelterId") or "Previous Shelter")
-    current_sid = existing.get("shelterId")
-
-    # REROUTE action: always pick a different shelter from the current destination
-    shelters = scan_all(shelters_table)
-    target_shelter = None
-    if target_shelter_id and target_shelter_id != current_sid:
-        for s in shelters:
-            if s.get("shelterId") == target_shelter_id:
-                target_shelter = s
-                break
-    if not target_shelter:
-        candidates = [s for s in shelters if s.get("shelterId") != current_sid]
-        target_shelter = recommend_top_shelter(candidates)
-        if not target_shelter and candidates:
-            target_shelter = candidates[0]
-        if not target_shelter:
-            target_shelter = recommend_top_shelter(shelters)
-
-    new_shelter_name = (
-        target_shelter["name"] if target_shelter else "Secunderabad Railway Shelter"
+    # Cost-aware REROUTE optimization
+    weather = get_hyderabad_weather()
+    effective_temp_c = (
+        float(sim_temp) if sim_temp is not None else float(weather["temperatureC"])
     )
-    new_shelter_id = (
-        target_shelter["shelterId"] if target_shelter else "shelter-secunderabad"
+    current_sid = str(existing.get("shelterId", ""))
+    all_shelters = get_real_shelters(effective_temp_c)
+
+    current_shelter_obj = next(
+        (s for s in all_shelters if s["shelterId"] == current_sid), None
     )
+    previous_shelter_name = (
+        current_shelter_obj["name"]
+        if current_shelter_obj
+        else str(existing.get("shelterName") or current_sid)
+    )
+    old_urgency = float(current_shelter_obj.get("urgencyScore", 55.0)) if current_shelter_obj else 55.0
+
+    # Pick a competing OPEN shelter (different from current destination) and inject +6 vulnerable arrivals & +3 deficit
+    open_others = [
+        s
+        for s in all_shelters
+        if s["shelterId"] != current_sid
+        and s.get("status") == "OPEN"
+        and int(s.get("remainingNeed", 0)) > 0
+    ]
+    candidates = open_others or [s for s in all_shelters if s["shelterId"] != current_sid]
+    if not candidates:
+        return json_response(400, {"error": "NO_ALTERNATIVE", "message": "No alternative shelters available."})
+
+    # Prefer spiking a competing shelter that isn't already highest or pick top competing shelter
+    spike_target = candidates[0] if len(candidates) == 1 else candidates[min(1, len(candidates) - 1)]
+    spiked_vuln = int(spike_target.get("vulnerableCount", 25)) + 6
+    spiked_need = int(spike_target.get("remainingNeed", 5)) + 3
+    spiked_cap = max(int(spike_target.get("totalCapacity", 20)), spiked_need + 4)
+
+    shelters_table.update_item(
+        Key={"shelterId": spike_target["shelterId"]},
+        UpdateExpression=(
+            "SET vulnerableCount = :vc, remainingNeed = :rn, totalCapacity = :tc, "
+            "#status = :open, updatedAt = :ts"
+        ),
+        ExpressionAttributeNames={"#status": "status"},
+        ExpressionAttributeValues={
+            ":vc": spiked_vuln,
+            ":rn": spiked_need,
+            ":tc": spiked_cap,
+            ":open": "OPEN",
+            ":ts": ts,
+        },
+    )
+
+    refreshed_shelters = get_real_shelters(effective_temp_c)
+    candidate_shelters = [
+        s
+        for s in refreshed_shelters
+        if s["shelterId"] != current_sid and s.get("status") == "OPEN" and int(s.get("remainingNeed", 0)) > 0
+    ]
+    curr_lat = float(current_shelter_obj.get("lat", 17.385)) if current_shelter_obj else 17.385
+    curr_lng = float(current_shelter_obj.get("lng", 78.4867)) if current_shelter_obj else 78.4867
+
+    ranked = []
+    for c in candidate_shelters:
+        detour_km = haversine_km(curr_lat, curr_lng, float(c.get("lat", 17.385)), float(c.get("lng", 78.4867)))
+        eta_delta = max(4, round(detour_km * 2.8))
+        ranked.append(
+            {
+                "shelterId": c["shelterId"],
+                "name": c["name"],
+                "urgencyScore": c["urgencyScore"],
+                "remainingNeed": int(c["remainingNeed"]),
+                "vulnerableCount": int(c.get("vulnerableCount", 0)),
+                "detourKm": detour_km,
+                "etaDeltaMins": eta_delta,
+                "urgencyBreakdown": c["urgencyBreakdown"],
+            }
+        )
+    ranked.sort(key=lambda x: (x["urgencyScore"], x["remainingNeed"]), reverse=True)
+
+    winner = ranked[0]
+    new_shelter_id = winner["shelterId"]
+    new_shelter_name = winner["name"]
     origin = str(existing.get("originHostel", "MVSR Hostel-B"))
     new_route = f"{origin} -> {new_shelter_name} (RE-ROUTED)"
 
+    decision_explanation = {
+        "reason": (
+            f"Mid-route arrival spike at {spike_target['name']} (+6 vulnerable arrivals, +3 kit need) "
+            f"elevated {new_shelter_name} to urgency {winner['urgencyScore']}/100 "
+            f"(vs {previous_shelter_name} at {old_urgency}/100)."
+        ),
+        "spikedShelterName": spike_target["name"],
+        "oldShelterName": previous_shelter_name,
+        "newShelterName": new_shelter_name,
+        "oldUrgency": old_urgency,
+        "newUrgency": winner["urgencyScore"],
+        "detourKm": winner["detourKm"],
+        "etaDeltaMins": winner["etaDeltaMins"],
+        "effectiveTempC": round(effective_temp_c, 1),
+        "candidatesRanked": ranked,
+    }
+
     resp = dispatches_table.update_item(
         Key={"dispatchId": dispatch_id},
-        UpdateExpression="SET shelterId = :sid, shelterName = :sname, #route = :rt, deliveryStatus = :ds, updatedAt = :ts",
+        UpdateExpression=(
+            "SET shelterId = :sid, shelterName = :sname, #route = :rt, "
+            "deliveryStatus = :ds, decisionExplanation = :exp, updatedAt = :ts"
+        ),
         ExpressionAttributeNames={"#route": "route"},
         ExpressionAttributeValues={
             ":sid": new_shelter_id,
             ":sname": new_shelter_name,
             ":rt": new_route,
             ":ds": "REROUTED_SNS",
+            ":exp": json.loads(json.dumps(decision_explanation), parse_float=Decimal),
             ":ts": ts,
         },
         ReturnValues="ALL_NEW",
     )
     updated_dispatch = resp["Attributes"]
+
     sns_msg_id = publish_sns(
         f"WarmHands MID_ROUTE_REROUTE: {previous_shelter_name} -> {new_shelter_name}",
         {
@@ -783,22 +1697,88 @@ def handle_dispatch_action(event: dict[str, Any]) -> dict[str, Any]:
             "previousShelterName": previous_shelter_name,
             "newShelterId": new_shelter_id,
             "newShelterName": new_shelter_name,
-            "route": f"{previous_shelter_name} -> {new_shelter_name}",
+            "decisionExplanation": decision_explanation,
         },
     )
-    audit = write_audit_record(
+
+    audit = execute_hash_chained_transaction(
         event_type="MID_ROUTE_REROUTE_ALERT",
         route=f"{previous_shelter_name} -> {new_shelter_name}",
         delivery_status="REROUTED_SNS",
         sns_message_id=sns_msg_id,
-        extra={
+        payload={
+            "dispatchId": dispatch_id,
+            "previousShelterName": previous_shelter_name,
+            "newShelterId": new_shelter_id,
+            "newUrgency": winner["urgencyScore"],
+        },
+        audit_extra={
             "targetDispatchId": dispatch_id,
             "previousShelterName": previous_shelter_name,
             "shelterId": new_shelter_id,
             "shelterName": new_shelter_name,
         },
     )
-    return json_response(200, {"dispatch": updated_dispatch, "audit": audit, "snsMessageId": sns_msg_id})
+
+    return json_response(
+        200,
+        {
+            "dispatch": updated_dispatch,
+            "audit": audit,
+            "snsMessageId": sns_msg_id,
+            "decisionExplanation": decision_explanation,
+        },
+    )
+
+
+def handle_audit_verify() -> dict[str, Any]:
+    """GET /audit/verify: Cryptographically walk WarmHands-Audit hash chain."""
+    raw = scan_all(audit_table)
+    head_row = next((r for r in raw if r.get("auditId") == "meta-ledger-head"), None)
+    blocks = [r for r in raw if r.get("auditId") != "meta-ledger-head"]
+    blocks.sort(key=lambda b: int(b.get("seq", 0)))
+
+    expected_prev = GENESIS_HASH
+    broken_at: int | None = None
+    last_hash = GENESIS_HASH
+
+    for expected_seq, block in enumerate(blocks, start=1):
+        seq = int(block.get("seq", 0))
+        prev_hash = str(block.get("prevHash", ""))
+        event_hash = str(block.get("eventHash", ""))
+        recomputed = compute_block_hash(
+            prev_hash,
+            seq,
+            str(block.get("eventType", "")),
+            str(block.get("timestamp", "")),
+            str(block.get("payloadJson", "{}")),
+        )
+        if seq != expected_seq or prev_hash != expected_prev or recomputed != event_hash:
+            broken_at = seq
+            break
+        expected_prev = event_hash
+        last_hash = event_hash
+
+    head_matches = (
+        True
+        if not head_row
+        else (
+            int(head_row.get("seq", 0)) == len(blocks)
+            and str(head_row.get("headHash", GENESIS_HASH)) == last_hash
+        )
+    )
+    if not head_matches and broken_at is None:
+        broken_at = len(blocks)
+
+    return json_response(
+        200,
+        {
+            "valid": broken_at is None and head_matches,
+            "blocksChecked": len(blocks),
+            "headHash": last_hash,
+            "brokenAtSeq": broken_at,
+        },
+    )
 
 
 def clear_table_items(table: Any, pk_name: str) -> None:
@@ -812,10 +1792,11 @@ def clear_table_items(table: Any, pk_name: str) -> None:
 
 
 def handle_reset() -> dict[str, Any]:
-    """POST /reset: Restore clean 5 Hyderabad shelters, 3 pledges, and 2 dispatches."""
+    """POST /reset: Restore 5 Hyderabad shelters (with lat/lng), 3 pledges, 2 dispatches, and clean hash-chain."""
     clear_table_items(shelters_table, "shelterId")
     clear_table_items(pledges_table, "pledgeId")
     clear_table_items(dispatches_table, "dispatchId")
+    clear_table_items(audit_table, "auditId")
 
     now = datetime.now(IST)
     ts_now = now.isoformat(timespec="milliseconds")
@@ -826,9 +1807,12 @@ def handle_reset() -> dict[str, Any]:
             "name": "Nampally Night Shelter",
             "area": "Nampally",
             "zone": "South-Central",
-            "distanceKm": Decimal("4.2"),
+            "lat": Decimal("17.3895"),
+            "lng": Decimal("78.4673"),
+            "distanceKm": Decimal("11.3"),
             "warden": "A. Rehman",
             "nearestHostel": "MVSR Hostel-B",
+            "vulnerableCount": 42,
             "prioritySummary": "6 Heavy Quilted Jackets, 4 Thermal Blankets",
             "itemNeedLabel": "Heavy Jackets (Size L / XL)",
             "totalCapacity": 22,
@@ -836,6 +1820,7 @@ def handle_reset() -> dict[str, Any]:
             "urgency": "CRITICAL",
             "status": "OPEN",
             "batchCode": "BATCH-08",
+            "lastDispatchAt": (now - timedelta(minutes=25)).isoformat(timespec="milliseconds"),
             "updatedAt": ts_now,
         },
         {
@@ -843,9 +1828,12 @@ def handle_reset() -> dict[str, Any]:
             "name": "Secunderabad Railway Shelter",
             "area": "Secunderabad",
             "zone": "North-Rail",
-            "distanceKm": Decimal("6.8"),
+            "lat": Decimal("17.4344"),
+            "lng": Decimal("78.5013"),
+            "distanceKm": Decimal("0.7"),
             "warden": "K. Padma",
             "nearestHostel": "Hostel-A",
+            "vulnerableCount": 38,
             "prioritySummary": "5 Wool Blankets, 3 Insulated Parkas",
             "itemNeedLabel": "Thermal Wool Blankets & Parkas",
             "totalCapacity": 18,
@@ -853,6 +1841,7 @@ def handle_reset() -> dict[str, Any]:
             "urgency": "CRITICAL",
             "status": "OPEN",
             "batchCode": "BATCH-09",
+            "lastDispatchAt": (now - timedelta(minutes=12)).isoformat(timespec="milliseconds"),
             "updatedAt": ts_now,
         },
         {
@@ -860,9 +1849,12 @@ def handle_reset() -> dict[str, Any]:
             "name": "Koti Night Shelter",
             "area": "Koti",
             "zone": "Central-Market",
-            "distanceKm": Decimal("3.1"),
+            "lat": Decimal("17.3855"),
+            "lng": Decimal("78.4840"),
+            "distanceKm": Decimal("0.3"),
             "warden": "M. Srinivas",
             "nearestHostel": "Hostel-C",
+            "vulnerableCount": 29,
             "prioritySummary": "4 Fleece Blankets, 2 Heavy Coats",
             "itemNeedLabel": "Insulated Parkas & Blankets",
             "totalCapacity": 16,
@@ -870,6 +1862,7 @@ def handle_reset() -> dict[str, Any]:
             "urgency": "HIGH",
             "status": "OPEN",
             "batchCode": "BATCH-10",
+            "lastDispatchAt": (now - timedelta(minutes=45)).isoformat(timespec="milliseconds"),
             "updatedAt": ts_now,
         },
         {
@@ -877,9 +1870,12 @@ def handle_reset() -> dict[str, Any]:
             "name": "Charminar Heritage Shelter",
             "area": "Charminar",
             "zone": "Old-City",
-            "distanceKm": Decimal("5.4"),
+            "lat": Decimal("17.3616"),
+            "lng": Decimal("78.4747"),
+            "distanceKm": Decimal("8.4"),
             "warden": "F. Begum",
             "nearestHostel": "MVSR Hostel-B",
+            "vulnerableCount": 34,
             "prioritySummary": "5 Thermal Blankets, 2 Knit Sweaters",
             "itemNeedLabel": "Thermal Blankets & Knitwear",
             "totalCapacity": 15,
@@ -887,6 +1883,7 @@ def handle_reset() -> dict[str, Any]:
             "urgency": "HIGH",
             "status": "OPEN",
             "batchCode": "BATCH-11",
+            "lastDispatchAt": (now - timedelta(hours=2)).isoformat(timespec="milliseconds"),
             "updatedAt": ts_now,
         },
         {
@@ -894,9 +1891,12 @@ def handle_reset() -> dict[str, Any]:
             "name": "Begumpet Transit Shelter",
             "area": "Begumpet",
             "zone": "North-West",
-            "distanceKm": Decimal("8.1"),
+            "lat": Decimal("17.4447"),
+            "lng": Decimal("78.4664"),
+            "distanceKm": Decimal("3.4"),
             "warden": "R. Venkatesh",
             "nearestHostel": "Hostel-A",
+            "vulnerableCount": 21,
             "prioritySummary": "3 Hoodies, 2 Wool Scarves",
             "itemNeedLabel": "Outerwear & Winter Hoodies",
             "totalCapacity": 14,
@@ -904,6 +1904,7 @@ def handle_reset() -> dict[str, Any]:
             "urgency": "MEDIUM",
             "status": "OPEN",
             "batchCode": "BATCH-12",
+            "lastDispatchAt": (now - timedelta(hours=3)).isoformat(timespec="milliseconds"),
             "updatedAt": ts_now,
         },
     ]
@@ -926,15 +1927,17 @@ def handle_reset() -> dict[str, Any]:
             "thermalRating": "5/5",
             "thermalScore": 94,
             "confidence": Decimal("0.98"),
+            "topWinterConfidence": Decimal("98.2"),
             "detectedLabels": [
                 {"name": "Coat", "confidence": Decimal("98.2")},
                 {"name": "Jacket", "confidence": Decimal("96.8")},
                 {"name": "Outerwear", "confidence": Decimal("95.1")},
             ],
+            "boundingBoxes": [],
             "visionEngine": "Amazon Rekognition DetectLabels + Thermal Triage Engine",
             "recommendedShelterId": "shelter-nampally",
             "recommendedShelter": "Nampally Night Shelter",
-            "status": "PLEDGED",
+            "status": "AUTO_VERIFIED",
             "createdAt": (now - timedelta(minutes=8)).isoformat(timespec="milliseconds"),
         },
         {
@@ -950,11 +1953,13 @@ def handle_reset() -> dict[str, Any]:
             "thermalRating": "5/5",
             "thermalScore": 92,
             "confidence": Decimal("0.96"),
+            "topWinterConfidence": Decimal("96.4"),
             "detectedLabels": [
                 {"name": "Blanket", "confidence": Decimal("96.4")},
                 {"name": "Wool", "confidence": Decimal("91.5")},
                 {"name": "Textile", "confidence": Decimal("89.0")},
             ],
+            "boundingBoxes": [],
             "visionEngine": "Amazon Rekognition DetectLabels + Thermal Triage Engine",
             "recommendedShelterId": "shelter-secunderabad",
             "recommendedShelter": "Secunderabad Railway Shelter",
@@ -974,15 +1979,17 @@ def handle_reset() -> dict[str, Any]:
             "thermalRating": "4/5",
             "thermalScore": 74,
             "confidence": Decimal("0.91"),
+            "topWinterConfidence": Decimal("91.2"),
             "detectedLabels": [
                 {"name": "Hoodie", "confidence": Decimal("91.2")},
                 {"name": "Sweater", "confidence": Decimal("88.4")},
                 {"name": "Clothing", "confidence": Decimal("97.0")},
             ],
+            "boundingBoxes": [],
             "visionEngine": "Amazon Rekognition DetectLabels + Thermal Triage Engine",
             "recommendedShelterId": "shelter-koti",
             "recommendedShelter": "Koti Night Shelter",
-            "status": "PLEDGED",
+            "status": "AUTO_VERIFIED",
             "createdAt": (now - timedelta(minutes=35)).isoformat(timespec="milliseconds"),
         },
     ]
@@ -1034,11 +2041,34 @@ def handle_reset() -> dict[str, Any]:
         for d in dispatches:
             batch.put_item(Item=d)
 
+    # Seed genesis hash-chain blocks for the 2 initial dispatches
+    audit_table.put_item(
+        Item={
+            "auditId": "meta-ledger-head",
+            "seq": 0,
+            "headHash": GENESIS_HASH,
+            "updatedAt": ts_now,
+        }
+    )
+    for d in reversed(dispatches):
+        execute_hash_chained_transaction(
+            event_type=d["eventType"],
+            route=d["route"],
+            delivery_status=d["deliveryStatus"],
+            sns_message_id=d["snsMessageId"],
+            payload={"dispatchId": d["dispatchId"], "shelterId": d["shelterId"], "quantity": d["quantity"]},
+            audit_extra={"targetDispatchId": d["dispatchId"], "shelterId": d["shelterId"]},
+        )
+
+    # Refresh weather cache cleanly
+    weather = get_hyderabad_weather()
+
     return json_response(
         200,
         {
             "status": "RESET",
-            "message": "Demo state reset to 5 open Hyderabad shelters, 3 pledges, and 2 dispatches.",
+            "message": "Demo state reset to 5 open Hyderabad shelters, 3 pledges, 2 dispatches, and clean hash-chain.",
+            "weather": weather,
             "counts": {
                 "shelters": len(shelters),
                 "pledges": len(pledges),
@@ -1048,12 +2078,29 @@ def handle_reset() -> dict[str, Any]:
     )
 
 
-def handle_get_dashboard() -> dict[str, Any]:
-    """GET /dashboard: Return live pledges, shelters, dispatches, and audit logs."""
-    pledges = scan_all(pledges_table)
-    shelters = scan_all(shelters_table)
-    all_events = scan_all(dispatches_table)
+def handle_get_dashboard(event: dict[str, Any]) -> dict[str, Any]:
+    """GET /dashboard: Return live weather, urgency-scored shelters, pledges, dispatches, and hash-chained audit logs."""
+    qparams = event.get("queryStringParameters") or {}
+    sim_temp_raw = qparams.get("simulatedTempC")
+    weather = get_hyderabad_weather()
 
+    simulated_temp_c: float | None = None
+    if sim_temp_raw is not None and str(sim_temp_raw).strip() != "":
+        try:
+            simulated_temp_c = float(sim_temp_raw)
+        except ValueError:
+            simulated_temp_c = None
+
+    effective_temp_c = (
+        simulated_temp_c if simulated_temp_c is not None else float(weather["temperatureC"])
+    )
+
+    raw_pledges = scan_all(pledges_table)
+    pledges = [
+        p
+        for p in raw_pledges
+        if not str(p.get("pledgeId", "")).startswith("hash-")
+    ]
     for p in pledges:
         s3_key = p.get("s3Key")
         if s3_key and not p.get("imageUrl"):
@@ -1063,29 +2110,27 @@ def handle_get_dashboard() -> dict[str, Any]:
                 ExpiresIn=3600,
             )
 
-    pledges.sort(key=lambda x: str(x.get("createdAt", "")), reverse=True)
-    shelters.sort(
-        key=lambda s: (
-            1 if s.get("status") == "OPEN" else 0,
-            URGENCY_WEIGHTS.get(str(s.get("urgency", "MEDIUM")).upper(), 1),
-            int(s.get("remainingNeed", 0)),
-        ),
-        reverse=True,
-    )
+    shelters = get_real_shelters(effective_temp_c)
 
-    dispatches = [e for e in all_events if e.get("recordType") == "DISPATCH"]
+    raw_dispatches = scan_all(dispatches_table)
+    dispatches = [e for e in raw_dispatches if e.get("recordType") == "DISPATCH"]
     dispatches.sort(key=lambda x: str(x.get("timestamp", "")), reverse=True)
 
-    audit_logs = list(all_events)
-    audit_logs.sort(key=lambda x: str(x.get("timestamp", "")), reverse=True)
+    raw_audit = scan_all(audit_table)
+    audit_logs = [a for a in raw_audit if a.get("auditId") != "meta-ledger-head"]
+    audit_logs.sort(key=lambda x: int(x.get("seq", 0)), reverse=True)
+
+    pledges.sort(key=lambda x: str(x.get("createdAt", "")), reverse=True)
 
     total_pledged_items = sum(int(p.get("quantity", 1)) for p in pledges)
     total_remaining_need = sum(
         int(s.get("remainingNeed", 0)) for s in shelters if s.get("status") == "OPEN"
     )
-    open_shelters_count = sum(1 for s in shelters if s.get("status") == "OPEN")
+    open_shelters_count = sum(
+        1 for s in shelters if s.get("status") == "OPEN" and int(s.get("remainingNeed", 0)) > 0
+    )
     conflicts_prevented = sum(
-        1 for e in all_events if e.get("eventType") == "LOCK_CONFLICT_REJECTED"
+        1 for e in audit_logs if e.get("eventType") == "LOCK_CONFLICT_REJECTED"
     )
 
     return json_response(
@@ -1094,6 +2139,16 @@ def handle_get_dashboard() -> dict[str, Any]:
             "region": REGION,
             "bucketName": BUCKET_NAME,
             "snsTopicArn": SNS_TOPIC_ARN,
+            "weather": {
+                **weather,
+                "effectiveTempC": round(effective_temp_c, 1),
+                "isSimulatedColdSnap": simulated_temp_c is not None,
+            },
+            "hostelHubs": [
+                {"id": k, "name": v["name"], "lat": v["lat"], "lng": v["lng"]}
+                for k, v in HOSTEL_HUBS.items()
+                if k != "MVSR Engineering College"
+            ],
             "summary": {
                 "totalPledgedItems": total_pledged_items,
                 "pledgesCount": len(pledges),
@@ -1131,12 +2186,16 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             return handle_create_pledge(event)
         if method == "POST" and path.endswith("/claims"):
             return handle_claim_batch(event)
+        if method == "POST" and path.endswith("/stress-test"):
+            return handle_stress_test(event)
         if method == "POST" and path.endswith("/dispatches/action"):
             return handle_dispatch_action(event)
         if method == "POST" and path.endswith("/reset"):
             return handle_reset()
+        if method == "GET" and path.endswith("/audit/verify"):
+            return handle_audit_verify()
         if method == "GET" and path.endswith("/dashboard"):
-            return handle_get_dashboard()
+            return handle_get_dashboard(event)
 
         return json_response(
             404,

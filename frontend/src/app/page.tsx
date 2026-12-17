@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { TopBar } from "@/components/TopBar";
 import {
@@ -12,6 +13,18 @@ import {
   Shelter,
 } from "@/lib/api";
 
+const HyderabadCommandMap = dynamic(
+  () => import("@/components/HyderabadCommandMap"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="w-full h-[320px] rounded-md border border-outline bg-surface-muted flex items-center justify-center font-mono text-mono-sm text-on-surface-muted">
+        Initializing Hyderabad geospatial map...
+      </div>
+    ),
+  }
+);
+
 export default function CommandOverviewPage() {
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -20,6 +33,7 @@ export default function CommandOverviewPage() {
   const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [coldSnapActive, setColdSnapActive] = useState(false);
   const [claimingShelterId, setClaimingShelterId] = useState<string | null>(
     null
   );
@@ -31,46 +45,55 @@ export default function CommandOverviewPage() {
   const [raceResult, setRaceResult] = useState<{
     winner: ClaimBatchResult | null;
     loser: ClaimBatchResult | null;
-    rawResults: ClaimBatchResult[];
     shelterName: string;
     quantity: number;
   } | null>(null);
 
-  const loadDashboard = useCallback(async (isManual = false) => {
-    try {
-      if (isManual) setRefreshing(true);
-      const { data, latencyMs } = await fetchDashboard();
-      setDashboard(data);
-      setLastLatencyMs(latencyMs);
-      setError(null);
-      setSelectedRaceShelterId((prev) => {
-        if (
-          prev &&
-          data.shelters.some(
-            (s) =>
-              s.shelterId === prev &&
-              s.status === "OPEN" &&
-              s.remainingNeed > 0
-          )
-        ) {
-          return prev;
-        }
-        const firstOpen = data.shelters.find(
-          (s) => s.status === "OPEN" && s.remainingNeed > 0
+  const loadDashboard = useCallback(
+    async (isManual = false, simTemp: number | null = coldSnapActive ? 9 : null) => {
+      try {
+        if (isManual) setRefreshing(true);
+        const { data, latencyMs } = await fetchDashboard(simTemp);
+        setDashboard(data);
+        setLastLatencyMs(latencyMs);
+        setError(null);
+        setSelectedRaceShelterId((prev) => {
+          if (
+            prev &&
+            data.shelters.some(
+              (s) =>
+                s.shelterId === prev &&
+                s.status === "OPEN" &&
+                s.remainingNeed > 0
+            )
+          ) {
+            return prev;
+          }
+          const firstOpen = data.shelters.find(
+            (s) => s.status === "OPEN" && s.remainingNeed > 0
+          );
+          return firstOpen ? firstOpen.shelterId : "";
+        });
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "Failed to load dashboard"
         );
-        return firstOpen ? firstOpen.shelterId : "";
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load dashboard");
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [coldSnapActive]
+  );
 
   useEffect(() => {
-    loadDashboard(false);
-  }, [loadDashboard]);
+    loadDashboard(false, coldSnapActive ? 9 : null);
+  }, [loadDashboard, coldSnapActive]);
+
+  const handleToggleWeatherMode = async (useColdSnap: boolean) => {
+    setColdSnapActive(useColdSnap);
+    await loadDashboard(true, useColdSnap ? 9 : null);
+  };
 
   const handleResetDemo = async () => {
     setResetting(true);
@@ -80,9 +103,11 @@ export default function CommandOverviewPage() {
     try {
       const res = await resetDemoState();
       setClaimBanner(res.message);
-      await loadDashboard(false);
+      await loadDashboard(false, coldSnapActive ? 9 : null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to reset demo state");
+      setError(
+        err instanceof Error ? err.message : "Failed to reset demo state"
+      );
     } finally {
       setResetting(false);
     }
@@ -97,24 +122,31 @@ export default function CommandOverviewPage() {
       const claimQty = Math.min(2, shelter.remainingNeed);
       const matchingPledge = dashboard?.pledges.find(
         (p) =>
-          p.status === "PLEDGED" &&
+          ["PLEDGED", "AUTO_VERIFIED", "NEEDS_REVIEW"].includes(p.status) &&
           p.recommendedShelterId === shelter.shelterId
       );
-      const res = await claimBatch({
-        shelterId: shelter.shelterId,
-        quantity: claimQty,
-        volunteerName: "Ravi K.",
-        pledgeId: matchingPledge?.pledgeId,
-        requestTag: "overview-claim",
-      });
+      const idemKey =
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `claim-${Date.now()}`;
+      const res = await claimBatch(
+        {
+          shelterId: shelter.shelterId,
+          quantity: claimQty,
+          volunteerName: "Ravi K.",
+          pledgeId: matchingPledge?.pledgeId,
+          requestTag: "overview-claim",
+        },
+        idemKey
+      );
       if (res.ok) {
         setClaimBanner(
-          `HTTP 200 OK: Claimed ${claimQty} items for ${shelter.name} (Dispatch ${res.data.dispatch?.dispatchId}, SNS ${res.data.snsMessageId}).`
+          `HTTP 200 OK (ACID TransactWrite): Claimed ${claimQty} items for ${shelter.name} (Dispatch ${res.data.dispatch?.dispatchId}, SNS ${res.data.snsMessageId}).`
         );
       } else {
         setError(res.data.message || "Claim returned conflict (409).");
       }
-      await loadDashboard(false);
+      await loadDashboard(false, coldSnapActive ? 9 : null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Claim failed");
     } finally {
@@ -160,14 +192,15 @@ export default function CommandOverviewPage() {
       setRaceResult({
         winner,
         loser,
-        rawResults,
         shelterName: target.name,
         quantity: testQty,
       });
-      await loadDashboard(false);
+      await loadDashboard(false, coldSnapActive ? 9 : null);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Concurrent claim simulation failed"
+        err instanceof Error
+          ? err.message
+          : "Concurrent claim simulation failed"
       );
     } finally {
       setRaceRunning(false);
@@ -179,11 +212,12 @@ export default function CommandOverviewPage() {
       (s) => s.status === "OPEN" && s.remainingNeed > 0
     ) || [];
   const conflicts = dashboard?.summary.conflictsPrevented ?? 0;
+  const weather = dashboard?.weather;
 
   return (
     <>
       <TopBar
-        onRefresh={() => loadDashboard(true)}
+        onRefresh={() => loadDashboard(true, coldSnapActive ? 9 : null)}
         isRefreshing={refreshing}
         lastLatencyMs={lastLatencyMs}
         onReset={handleResetDemo}
@@ -270,44 +304,139 @@ export default function CommandOverviewPage() {
                 : `${dashboard?.summary.totalRemainingNeed ?? 0} items`}
             </p>
             <p className="font-body text-body-sm text-on-surface-muted">
-              Across {dashboard?.summary.openSheltersCount ?? 0} open Hyderabad night shelters
+              Across {dashboard?.summary.openSheltersCount ?? 0} open Hyderabad
+              night shelters
             </p>
           </article>
 
           <article className="bg-surface-elevated border border-outline rounded-md p-lg flex flex-col gap-xs h-full">
             <header className="flex items-center justify-between gap-sm">
               <h2 className="font-label text-label-md text-on-surface-secondary">
-                Atomic Lock Integrity
+                Hyderabad Weather Telemetry
               </h2>
-              <span className="px-sm py-xs rounded-sm bg-success-container text-on-success-container font-mono text-mono-sm">
-                VERIFIED
+              <span
+                className={`px-sm py-xs rounded-sm font-mono text-mono-sm ${
+                  coldSnapActive
+                    ? "bg-error-container text-on-error-container"
+                    : "bg-surface-muted text-on-surface-secondary"
+                }`}
+              >
+                {coldSnapActive
+                  ? "9°C COLD SNAP"
+                  : weather
+                  ? `OPEN-METEO (${weather.source.toUpperCase()})`
+                  : "LOADING"}
               </span>
             </header>
             <p className="font-kpi text-kpi-value text-on-surface tabular-nums">
-              100%
+              {weather ? `${weather.effectiveTempC}°C` : "..."}
             </p>
             <p className="font-body text-body-sm text-on-surface-muted">
-              {conflicts}{" "}
-              {conflicts === 1 ? "double-claim" : "double-claims"} rejected (409)
+              {weather
+                ? `Feels ${weather.apparentTempC}°C • Min ${weather.minTempC}°C • Wind ${weather.windSpeedKmh} km/h`
+                : "Fetching Open-Meteo ap-south-1 cache"}
             </p>
           </article>
 
           <article className="bg-surface-elevated border border-outline rounded-md p-lg flex flex-col gap-xs h-full">
             <header className="flex items-center justify-between gap-sm">
               <h2 className="font-label text-label-md text-on-surface-secondary">
-                Live API Gateway Latency
+                ACID Lock &amp; Audit Chain
               </h2>
-              <span className="font-mono text-mono-sm text-on-surface-muted">
-                ap-south-1
+              <span className="px-sm py-xs rounded-sm bg-success-container text-on-success-container font-mono text-mono-sm">
+                TRANSACT
               </span>
             </header>
             <p className="font-kpi text-kpi-value text-on-surface tabular-nums">
               {lastLatencyMs !== null ? `${lastLatencyMs}ms` : "..."}
             </p>
             <p className="font-body text-body-sm text-on-surface-muted">
-              {dashboard?.summary.dispatchesCount ?? 0} SNS dispatches recorded
+              {conflicts}{" "}
+              {conflicts === 1 ? "double-claim" : "double-claims"} rejected (409)
             </p>
           </article>
+        </section>
+
+        {/* Interactive Hyderabad Geospatial Command Map + Weather Mode Toggle */}
+        <section className="bg-surface-elevated border border-outline rounded-md p-lg flex flex-col gap-md">
+          <div className="flex flex-wrap items-center justify-between gap-md">
+            <div className="flex flex-col gap-xs">
+              <div className="flex items-center gap-sm">
+                <h2 className="font-headline text-headline-md text-on-surface">
+                  Hyderabad Geospatial Logistics &amp; Urgency Map
+                </h2>
+                <span className="font-mono text-mono-sm px-sm py-xs rounded-sm bg-surface-muted border border-outline text-on-surface-secondary">
+                  CartoDB Positron • Haversine + Open-Meteo
+                </span>
+              </div>
+              <p className="font-body text-body-sm text-on-surface-muted">
+                Urgency Formula: 0.35×ThermalRisk + 0.30×DeficitRatio +
+                0.20×VulnerableCount + 0.15×ProximityBonus. Click any shelter
+                node for coordinate &amp; weight breakdown.
+              </p>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Weather urgency simulation toggle"
+              className="inline-flex rounded-md border border-outline bg-surface-muted p-xs gap-xs shrink-0"
+            >
+              <button
+                type="button"
+                onClick={() => handleToggleWeatherMode(false)}
+                className={`px-md py-xs rounded-sm font-label text-label-md transition-colors ${
+                  !coldSnapActive
+                    ? "bg-surface-elevated text-on-surface shadow-sm border border-outline"
+                    : "text-on-surface-muted hover:text-on-surface"
+                }`}
+              >
+                Live Hyderabad Weather (
+                {weather ? `${weather.temperatureC}°C` : "..."})
+              </button>
+              <button
+                type="button"
+                onClick={() => handleToggleWeatherMode(true)}
+                className={`px-md py-xs rounded-sm font-label text-label-md transition-colors ${
+                  coldSnapActive
+                    ? "bg-primary text-on-primary"
+                    : "text-on-surface-muted hover:text-on-surface"
+                }`}
+              >
+                Simulate 9°C Cold Snap
+              </button>
+            </div>
+          </div>
+
+          <HyderabadCommandMap
+            shelters={dashboard?.shelters || []}
+            hostelHubs={dashboard?.hostelHubs || []}
+            dispatches={dashboard?.dispatches || []}
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-md font-mono text-mono-sm text-on-surface-muted">
+            <div className="flex flex-wrap items-center gap-lg">
+              <span className="inline-flex items-center gap-xs">
+                <span className="w-2.5 h-2.5 rounded-full bg-error inline-block" />
+                Critical (&ge; 68/100)
+              </span>
+              <span className="inline-flex items-center gap-xs">
+                <span className="w-2.5 h-2.5 rounded-full bg-warning inline-block" />
+                High (48-67)
+              </span>
+              <span className="inline-flex items-center gap-xs">
+                <span className="w-2.5 h-2.5 rounded-full bg-success inline-block" />
+                Medium / Fulfilled
+              </span>
+              <span className="inline-flex items-center gap-xs">
+                <span className="w-3 h-0.5 bg-primary inline-block" />
+                Dashed Active Dispatch Route
+              </span>
+            </div>
+            <span>
+              Weather Fetched:{" "}
+              {weather?.fetchedAt ? weather.fetchedAt.slice(11, 19) : "--"} IST
+            </span>
+          </div>
         </section>
 
         {/* Split Operational Console: 60% Left / 40% Right */}
@@ -321,7 +450,8 @@ export default function CommandOverviewPage() {
                     Live Hostel Inventory
                   </h1>
                   <p className="font-body text-body-sm text-on-surface-muted">
-                    Amazon Rekognition verified winter pledges queued for dispatch
+                    Amazon Rekognition verified winter pledges queued for
+                    dispatch
                   </p>
                 </div>
                 <div className="flex items-center gap-sm">
@@ -384,15 +514,18 @@ export default function CommandOverviewPage() {
                           colSpan={5}
                           className="px-lg py-xl text-center font-body text-body-sm text-on-surface-muted"
                         >
-                          No pledges found. Submit a garment pledge in Donor Pledge Portal.
+                          No pledges found. Submit a garment pledge in Donor
+                          Pledge Portal.
                         </td>
                       </tr>
                     ) : (
                       dashboard?.pledges.map((pledge) => {
                         const statusClass =
-                          pledge.status === "DELIVERED"
+                          pledge.status === "DELIVERED" ||
+                          pledge.status === "AUTO_VERIFIED"
                             ? "bg-success-container text-on-success-container"
-                            : pledge.status === "CLAIMED"
+                            : pledge.status === "CLAIMED" ||
+                              pledge.status === "NEEDS_REVIEW"
                             ? "bg-warning-container text-on-warning-container"
                             : "bg-primary-container text-on-primary-container";
                         const pct = Math.round(
@@ -470,22 +603,22 @@ export default function CommandOverviewPage() {
               </div>
             </div>
 
-            {/* Compact Latest Live SNS & Rekognition Events Panel */}
+            {/* Compact Latest Live Hash-Chained SNS & Rekognition Events Panel */}
             <div className="flex flex-col gap-md">
               <div className="flex items-center justify-between gap-md">
                 <div>
                   <h2 className="font-headline text-headline-md text-on-surface">
-                    Latest Live SNS &amp; Rekognition Events
+                    Latest Live Hash-Chained Audit &amp; SNS Events
                   </h2>
                   <p className="font-body text-body-sm text-on-surface-muted">
-                    Recent immutable events from WarmHands-Dispatches
+                    SHA-256 chained events committed atomically to WarmHands-Audit
                   </p>
                 </div>
                 <Link
                   href="/dispatch"
                   className="font-mono text-mono-sm text-primary hover:underline"
                 >
-                  View Full Audit Log →
+                  Verify Ledger →
                 </Link>
               </div>
 
@@ -509,11 +642,14 @@ export default function CommandOverviewPage() {
                         : "bg-success-container text-on-success-container";
                     return (
                       <div
-                        key={log.dispatchId}
+                        key={log.auditId || log.dispatchId}
                         className="px-lg py-md flex items-center justify-between gap-md hover:bg-surface transition-colors"
                       >
                         <div className="flex flex-col gap-xs min-w-0">
                           <div className="flex items-center gap-sm">
+                            <span className="font-mono text-mono-sm px-xs py-0.5 rounded-sm bg-surface-muted border border-outline text-on-surface-secondary">
+                              #{log.seq ?? "-"}
+                            </span>
                             <span className="font-mono text-mono-sm text-on-surface-muted tabular-nums">
                               {log.clockIst || log.timestamp}
                             </span>
@@ -522,9 +658,9 @@ export default function CommandOverviewPage() {
                             </span>
                           </div>
                           <span className="font-body text-body-sm text-on-surface-secondary truncate">
-                            {log.route} • SNS:{" "}
+                            {log.route} • Hash:{" "}
                             <span className="font-mono text-mono-sm">
-                              {log.snsMessageId}
+                              {log.eventHash ? `${log.eventHash.slice(0, 12)}...` : "—"}
                             </span>
                           </span>
                         </div>
@@ -549,32 +685,33 @@ export default function CommandOverviewPage() {
                   Shelter Demand &amp; Triage Feed
                 </h2>
                 <p className="font-body text-body-sm text-on-surface-muted">
-                  Real-time capacity deficits across 5 Hyderabad shelters
+                  Ranked by live {weather ? `${weather.effectiveTempC}°C` : ""}{" "}
+                  urgencyScore across 5 Hyderabad shelters
                 </p>
               </div>
-              <span className="font-mono text-mono-sm text-on-surface-secondary">
-                11°C Tonight
+              <span className="font-mono text-mono-sm text-on-surface-secondary tabular-nums">
+                {weather ? `${weather.effectiveTempC}°C` : "..."}
               </span>
             </div>
 
             {/* Concurrent Claim (409 Test) Inline Control Panel */}
             <div className="bg-surface-elevated border border-outline-strong rounded-md p-md flex flex-col gap-md">
-              <div className="flex items-center justify-between gap-sm">
-                <div className="flex flex-col">
-                  <span className="font-mono text-mono-sm text-on-primary-container bg-primary-container px-sm py-xs rounded-sm w-fit">
-                    ATOMIC LOCK VERIFICATION
-                  </span>
-                  <span className="font-body text-body-sm text-on-surface-secondary mt-xs">
-                    Fires 2 simultaneous POST /claims requests (Promise.all) for full remaining batch
-                  </span>
-                </div>
+              <div className="flex flex-col">
+                <span className="font-mono text-mono-sm text-on-primary-container bg-primary-container px-sm py-xs rounded-sm w-fit">
+                  ATOMIC LOCK VERIFICATION
+                </span>
+                <span className="font-body text-body-sm text-on-surface-secondary mt-xs">
+                  Fires 2 simultaneous POST /claims requests (Promise.all) using
+                  DynamoDB TransactWriteItems
+                </span>
               </div>
 
               {openShelters.length === 0 && !loading ? (
                 <div className="bg-warning-container border border-warning rounded-sm p-sm flex items-center justify-between gap-sm">
                   <span className="font-body text-body-sm text-on-warning-container">
                     All shelters are FULFILLED. Click{" "}
-                    <strong>Reset Demo State</strong> above to restore open batches.
+                    <strong>Reset Demo State</strong> above to restore open
+                    batches.
                   </span>
                 </div>
               ) : null}
@@ -681,12 +818,25 @@ export default function CommandOverviewPage() {
                     >
                       <header className="flex items-start justify-between gap-sm">
                         <div>
-                          <h3 className="font-title text-title-md text-on-surface">
-                            {shelter.name} ({shelter.distanceKm} km)
-                          </h3>
+                          <div className="flex items-center gap-sm">
+                            <h3 className="font-title text-title-md text-on-surface">
+                              {shelter.name} ({shelter.distanceKm} km)
+                            </h3>
+                            <span
+                              className={`px-xs py-0.5 rounded-sm font-mono text-mono-sm ${
+                                isFulfilled
+                                  ? "bg-success-container text-on-success-container"
+                                  : shelter.urgencyScore >= 68
+                                  ? "bg-error-container text-on-error-container"
+                                  : "bg-warning-container text-on-warning-container"
+                              }`}
+                            >
+                              {shelter.urgencyScore}/100
+                            </span>
+                          </div>
                           <p className="font-mono text-mono-sm text-on-surface-muted">
-                            Zone: {shelter.zone} • Warden: {shelter.warden} •{" "}
-                            {shelter.batchCode}
+                            Zone: {shelter.zone} • Vulnerable:{" "}
+                            {shelter.vulnerableCount} • {shelter.batchCode}
                           </p>
                         </div>
                         <span

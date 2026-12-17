@@ -20,6 +20,7 @@ BUCKET_NAME = "warmhands-uploads-677132534042-ap-south-1"
 PLEDGES_TABLE = "WarmHands-Pledges"
 SHELTERS_TABLE = "WarmHands-Shelters"
 DISPATCHES_TABLE = "WarmHands-Dispatches"
+AUDIT_TABLE = "WarmHands-Audit"
 SNS_TOPIC_NAME = "warmhands-dispatch-alerts"
 ROLE_NAME = "WarmHands-Lambda-Role"
 LAMBDA_NAME = "warmhands-api"
@@ -158,6 +159,7 @@ def ensure_iam_role(
                     "dynamodb:Scan",
                     "dynamodb:Query",
                     "dynamodb:BatchWriteItem",
+                    "dynamodb:ConditionCheckItem",
                 ],
                 "Resource": table_arns,
             },
@@ -206,6 +208,7 @@ def ensure_lambda(
         "PLEDGES_TABLE": PLEDGES_TABLE,
         "SHELTERS_TABLE": SHELTERS_TABLE,
         "DISPATCHES_TABLE": DISPATCHES_TABLE,
+        "AUDIT_TABLE": AUDIT_TABLE,
         "SNS_TOPIC_ARN": sns_topic_arn,
     }
 
@@ -222,7 +225,7 @@ def ensure_lambda(
             Runtime="python3.12",
             Handler="lambda_function.lambda_handler",
             Timeout=30,
-            MemorySize=512,
+            MemorySize=1024,
             Environment={"Variables": env_vars},
         )
         waiter.wait(FunctionName=LAMBDA_NAME)
@@ -268,7 +271,7 @@ def ensure_http_api(
     cors_config = {
         "AllowOrigins": ["*"],
         "AllowMethods": ["GET", "POST", "OPTIONS"],
-        "AllowHeaders": ["Content-Type", "Authorization"],
+        "AllowHeaders": ["Content-Type", "Authorization", "Idempotency-Key"],
         "MaxAge": 3600,
     }
 
@@ -316,7 +319,9 @@ def ensure_http_api(
         "POST /claims",
         "POST /dispatches/action",
         "POST /reset",
+        "POST /stress-test",
         "GET /dashboard",
+        "GET /audit/verify",
     ]
     existing_routes = {
         r["RouteKey"]
@@ -371,11 +376,12 @@ def provision_all() -> dict[str, str]:
     pledges_arn = ensure_dynamodb_table(ddb_client, PLEDGES_TABLE, "pledgeId")
     shelters_arn = ensure_dynamodb_table(ddb_client, SHELTERS_TABLE, "shelterId")
     dispatches_arn = ensure_dynamodb_table(ddb_client, DISPATCHES_TABLE, "dispatchId")
+    audit_arn = ensure_dynamodb_table(ddb_client, AUDIT_TABLE, "auditId")
     sns_topic_arn = ensure_sns_topic(sns_client)
     role_arn = ensure_iam_role(
         iam_client,
         sns_topic_arn=sns_topic_arn,
-        table_arns=[pledges_arn, shelters_arn, dispatches_arn],
+        table_arns=[pledges_arn, shelters_arn, dispatches_arn, audit_arn],
     )
 
     backend_dir = Path(__file__).resolve().parent
@@ -390,6 +396,7 @@ def provision_all() -> dict[str, str]:
         "pledgesTable": PLEDGES_TABLE,
         "sheltersTable": SHELTERS_TABLE,
         "dispatchesTable": DISPATCHES_TABLE,
+        "auditTable": AUDIT_TABLE,
         "snsTopicArn": sns_topic_arn,
         "roleArn": role_arn,
         "lambdaArn": lambda_arn,

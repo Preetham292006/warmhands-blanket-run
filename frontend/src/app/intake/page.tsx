@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useState, ChangeEvent } from "react";
 import { TopBar } from "@/components/TopBar";
 import {
+  BoundingBox,
   createPledge,
+  DetectedLabel,
   fetchDashboard,
   getUploadUrl,
   Pledge,
@@ -46,11 +48,20 @@ export default function DonorIntakePage() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [testingGuardrail, setTestingGuardrail] = useState(false);
   const [step1Done, setStep1Done] = useState(false);
   const [step2Done, setStep2Done] = useState(false);
   const [step3Done, setStep3Done] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [guardrailRejection, setGuardrailRejection] = useState<{
+    httpStatus: number;
+    code: string;
+    message: string;
+    detectedLabels?: DetectedLabel[];
+    originalPledgeId?: string;
+  } | null>(null);
   const [createdPledge, setCreatedPledge] = useState<Pledge | null>(null);
+  const [boundingBoxes, setBoundingBoxes] = useState<BoundingBox[]>([]);
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
 
   const [syncing, setSyncing] = useState(false);
@@ -82,12 +93,14 @@ export default function DonorIntakePage() {
       return;
     }
     setError(null);
+    setGuardrailRejection(null);
     setSelectedFile(file);
     setPreviewUrl(URL.createObjectURL(file));
     setStep1Done(false);
     setStep2Done(false);
     setStep3Done(false);
     setCreatedPledge(null);
+    setBoundingBoxes([]);
   };
 
   const applyPreset = (preset: (typeof PRESETS)[number]) => {
@@ -99,6 +112,9 @@ export default function DonorIntakePage() {
   const handleCommitPledge = async () => {
     setSubmitting(true);
     setError(null);
+    setGuardrailRejection(null);
+    setCreatedPledge(null);
+    setBoundingBoxes([]);
     setStep1Done(false);
     setStep2Done(false);
     setStep3Done(false);
@@ -123,17 +139,70 @@ export default function DonorIntakePage() {
         s3Key: s3Key || undefined,
       });
 
+      setLatencyMs(res.latencyMs);
+
+      if (!res.ok) {
+        setStep2Done(true);
+        setGuardrailRejection({
+          httpStatus: res.httpStatus,
+          code: res.error || `HTTP_${res.httpStatus}`,
+          message:
+            res.message || `Pledge rejected with HTTP ${res.httpStatus}`,
+          detectedLabels: res.detectedLabels,
+          originalPledgeId: res.originalPledgeId,
+        });
+        return;
+      }
+
       setStep2Done(true);
       setStep3Done(true);
-      setCreatedPledge(res.pledge);
-      setLatencyMs(res.latencyMs);
+      if (res.pledge) {
+        setCreatedPledge(res.pledge);
+        setBoundingBoxes(res.pledge.boundingBoxes || []);
+      }
       await syncTelemetry(false);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to submit pledge"
-      );
+      setError(err instanceof Error ? err.message : "Failed to submit pledge");
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleTestInvalidGuardrail = async () => {
+    setTestingGuardrail(true);
+    setError(null);
+    setGuardrailRejection(null);
+    setCreatedPledge(null);
+    setBoundingBoxes([]);
+    setStep1Done(true);
+    setStep2Done(false);
+    setStep3Done(false);
+
+    try {
+      const res = await createPledge({
+        donorName,
+        hostelZone,
+        itemCategory: "Ceramic Mug (Invalid Test)",
+        quantity: 1,
+        conditionNotes: "Guardrail verification sample",
+        testInvalidItem: true,
+      });
+      setLatencyMs(res.latencyMs);
+      setStep2Done(true);
+      if (!res.ok) {
+        setGuardrailRejection({
+          httpStatus: res.httpStatus,
+          code: res.error || "UNSUPPORTED_ITEM",
+          message: res.message || "Non-winter item rejected by Rekognition.",
+          detectedLabels: res.detectedLabels,
+        });
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Guardrail verification failed"
+      );
+    } finally {
+      setTestingGuardrail(false);
     }
   };
 
@@ -149,19 +218,35 @@ export default function DonorIntakePage() {
         <div className="flex flex-wrap items-center justify-between gap-md">
           <div>
             <h1 className="font-headline text-headline-lg text-on-surface">
-              Donor Pledge Portal — Amazon Rekognition Vision Pipeline
+              Donor Pledge Portal — Amazon Rekognition CV &amp; Fraud Guardrails
             </h1>
             <p className="font-body text-body-md text-on-surface-secondary">
-              Upload a winter garment photo (optional) to S3 via presigned PUT URL, grade thermal warmth with Amazon Rekognition DetectLabels, and triage to{" "}
+              Uploads photos via S3 Presigned PUT, extracts Rekognition bounding
+              boxes, rejects non-winter items (422) &amp; SHA-256 duplicate
+              photos (409), and triages across{" "}
               {openShelterCount !== null
                 ? `${openShelterCount} open Hyderabad shelters`
                 : "Hyderabad shelters"}
               .
             </p>
           </div>
-          <span className="px-sm py-xs rounded-sm bg-surface-elevated border border-outline font-mono text-mono-sm text-on-surface-secondary">
-            Engine: rekognition:DetectLabels + Thermal Triage
-          </span>
+          <div className="flex items-center gap-sm">
+            <button
+              type="button"
+              disabled={testingGuardrail || submitting}
+              onClick={handleTestInvalidGuardrail}
+              className="inline-flex items-center gap-xs px-md py-sm rounded bg-error-container border border-error text-on-error-container font-label text-label-md hover:opacity-90 disabled:opacity-60 transition-opacity"
+            >
+              <span className="material-symbols-outlined text-title-md">
+                gpp_maybe
+              </span>
+              <span>
+                {testingGuardrail
+                  ? "Testing Rekognition 422..."
+                  : "Test Invalid Item Guardrail (422)"}
+              </span>
+            </button>
+          </div>
         </div>
 
         {error && (
@@ -179,26 +264,99 @@ export default function DonorIntakePage() {
           </div>
         )}
 
+        {guardrailRejection && (
+          <div className="bg-error-container border border-error rounded-md p-lg flex flex-col gap-sm">
+            <div className="flex items-center justify-between gap-md">
+              <div className="flex items-center gap-sm">
+                <span className="material-symbols-outlined text-on-error-container text-title-md">
+                  block
+                </span>
+                <span className="font-mono text-mono-md text-on-error-container font-semibold">
+                  HTTP {guardrailRejection.httpStatus} — {guardrailRejection.code}
+                </span>
+              </div>
+              <span className="font-mono text-mono-sm text-on-error-container">
+                0 DynamoDB Writes Applied
+              </span>
+            </div>
+            <p className="font-body text-body-md text-on-error-container">
+              {guardrailRejection.message}
+              {guardrailRejection.originalPledgeId
+                ? ` Original Pledge: ${guardrailRejection.originalPledgeId}`
+                : ""}
+            </p>
+            {guardrailRejection.detectedLabels &&
+              guardrailRejection.detectedLabels.length > 0 && (
+                <div className="flex flex-wrap gap-xs pt-xs">
+                  {guardrailRejection.detectedLabels.map((lbl) => (
+                    <span
+                      key={lbl.name}
+                      className="px-sm py-xs rounded-sm bg-surface-elevated border border-error text-on-error-container font-mono text-mono-sm"
+                    >
+                      {lbl.name} ({lbl.confidence}%)
+                    </span>
+                  ))}
+                </div>
+              )}
+          </div>
+        )}
+
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-xl items-stretch">
-          {/* Left Pane: Garment Photo & Hostel Origin */}
+          {/* Left Pane: Garment Photo + SVG Bounding Box Overlay + Donor Form */}
           <div className="lg:col-span-6 bg-surface-elevated border border-outline rounded-md p-xl flex flex-col gap-lg">
             <div className="flex items-center justify-between gap-md">
               <h2 className="font-title text-title-md text-on-surface">
-                1. Garment Photo &amp; Donor Details
+                1. Garment Photo, Bounding Boxes &amp; Donor Details
               </h2>
               <span className="font-mono text-mono-sm text-on-surface-muted">
-                Optional • JPEG / PNG
+                SHA-256 Dedupe • JPEG / PNG
               </span>
             </div>
 
-            {/* Dropzone */}
+            {/* Dropzone with SVG Bounding Box Overlay */}
             <div className="border border-dashed border-outline-strong rounded-md bg-surface p-xl flex flex-col items-center justify-center gap-md text-center">
               {previewUrl ? (
-                <img
-                  src={previewUrl}
-                  alt="Selected garment preview"
-                  className="w-28 h-28 rounded-md object-cover border border-outline"
-                />
+                <div className="relative inline-block max-w-[260px] rounded-md overflow-hidden border border-outline bg-code-surface">
+                  <img
+                    src={previewUrl}
+                    alt="Selected garment preview"
+                    className="w-[260px] h-[220px] object-contain block"
+                  />
+                  {boundingBoxes.length > 0 && (
+                    <svg
+                      viewBox="0 0 100 100"
+                      preserveAspectRatio="none"
+                      className="absolute inset-0 w-full h-full pointer-events-none"
+                      aria-label="Rekognition bounding boxes"
+                    >
+                      {boundingBoxes.map((box, idx) => (
+                        <g key={`${box.label}-${idx}`}>
+                          <rect
+                            x={box.left * 100}
+                            y={box.top * 100}
+                            width={box.width * 100}
+                            height={box.height * 100}
+                            fill="rgba(217, 93, 57, 0.12)"
+                            stroke="#D95D39"
+                            strokeWidth="1.2"
+                          />
+                        </g>
+                      ))}
+                    </svg>
+                  )}
+                  {boundingBoxes.map((box, idx) => (
+                    <span
+                      key={`badge-${box.label}-${idx}`}
+                      style={{
+                        left: `${Math.min(72, Math.max(2, box.left * 100))}%`,
+                        top: `${Math.min(86, Math.max(2, box.top * 100))}%`,
+                      }}
+                      className="absolute px-1.5 py-0.5 rounded-sm bg-primary text-on-primary font-mono text-[10px] font-semibold shadow-sm pointer-events-none"
+                    >
+                      {box.label} {box.confidence}%
+                    </span>
+                  ))}
+                </div>
               ) : (
                 <div className="w-20 h-20 rounded-md bg-surface-muted border border-outline flex items-center justify-center">
                   <span className="material-symbols-outlined text-on-surface-secondary text-headline-lg">
@@ -206,6 +364,7 @@ export default function DonorIntakePage() {
                   </span>
                 </div>
               )}
+
               <div className="flex flex-col gap-xs">
                 <p className="font-title text-title-md text-on-surface">
                   {selectedFile
@@ -213,7 +372,9 @@ export default function DonorIntakePage() {
                     : "No photo attached (Image-Optional Triage Ready)"}
                 </p>
                 <p className="font-body text-body-sm text-on-surface-muted">
-                  Attach a JPEG or PNG for Amazon Rekognition DetectLabels inspection, or submit directly with condition notes.
+                  Attach a winter jacket/blanket photo for Rekognition bounding
+                  boxes &amp; 80% auto-verification, or test non-winter/duplicate
+                  rejection gates.
                 </p>
               </div>
               <div className="flex items-center gap-sm">
@@ -235,6 +396,7 @@ export default function DonorIntakePage() {
                     onClick={() => {
                       setSelectedFile(null);
                       setPreviewUrl(null);
+                      setBoundingBoxes([]);
                     }}
                     className="px-md py-sm rounded border border-outline text-on-surface-secondary font-label text-label-md hover:bg-surface-muted"
                   >
@@ -391,7 +553,7 @@ export default function DonorIntakePage() {
                     {step1Done ? "check_circle" : "cloud_upload"}
                   </span>
                   <span>
-                    1. {selectedFile ? "S3 Presigned PUT" : "Photo Optional"}
+                    1. {selectedFile ? "S3 + SHA-256" : "Photo Optional"}
                   </span>
                 </div>
                 <span className="material-symbols-outlined text-on-surface-muted text-title-md">
@@ -399,15 +561,21 @@ export default function DonorIntakePage() {
                 </span>
                 <div
                   className={`inline-flex items-center gap-xs px-md py-sm rounded-sm border font-mono text-mono-sm ${
-                    step2Done
+                    guardrailRejection
+                      ? "bg-error-container text-on-error-container border-error"
+                      : step2Done
                       ? "bg-success-container text-on-success-container border-success"
                       : "bg-surface-muted text-on-surface border-outline"
                   }`}
                 >
                   <span className="material-symbols-outlined text-title-md">
-                    {step2Done ? "check_circle" : "visibility"}
+                    {guardrailRejection
+                      ? "block"
+                      : step2Done
+                      ? "check_circle"
+                      : "visibility"}
                   </span>
-                  <span>2. Rekognition &amp; Triage</span>
+                  <span>2. Rekognition Gate</span>
                 </div>
                 <span className="material-symbols-outlined text-on-surface-muted text-title-md">
                   arrow_forward
@@ -422,11 +590,35 @@ export default function DonorIntakePage() {
                   <span className="material-symbols-outlined text-title-md">
                     {step3Done ? "check_circle" : "schedule"}
                   </span>
-                  <span>3. DynamoDB + SNS</span>
+                  <span>3. ACID Audit + SNS</span>
                 </div>
               </div>
 
-              {/* Detected Labels */}
+              {/* Confidence-Gated Triage Status + Detected Labels */}
+              {createdPledge && (
+                <div className="flex flex-wrap items-center gap-sm">
+                  <span
+                    className={`px-sm py-xs rounded-sm font-mono text-mono-sm ${
+                      createdPledge.status === "AUTO_VERIFIED"
+                        ? "bg-success-container text-on-success-container border border-success"
+                        : "bg-warning-container text-on-warning-container border border-warning"
+                    }`}
+                  >
+                    Triage Gate: {createdPledge.status} (
+                    {createdPledge.status === "AUTO_VERIFIED"
+                      ? "Winter Label >= 80%"
+                      : "Human-in-the-Loop Review"}
+                    )
+                  </span>
+                  {boundingBoxes.length > 0 && (
+                    <span className="px-sm py-xs rounded-sm bg-primary-container text-on-primary-container font-mono text-mono-sm">
+                      {boundingBoxes.length} Bounding{" "}
+                      {boundingBoxes.length === 1 ? "Box" : "Boxes"} Rendered
+                    </span>
+                  )}
+                </div>
+              )}
+
               {createdPledge?.detectedLabels &&
                 createdPledge.detectedLabels.length > 0 && (
                   <div className="flex flex-col gap-xs">
@@ -453,29 +645,39 @@ export default function DonorIntakePage() {
                     Thermal Triage Structured JSON Output
                   </span>
                   <span className="font-mono text-mono-sm text-on-surface-muted">
-                    {createdPledge ? "HTTP 201 CREATED" : "PREVIEW"}
+                    {guardrailRejection
+                      ? `HTTP ${guardrailRejection.httpStatus} BLOCKED`
+                      : createdPledge
+                      ? "HTTP 201 CREATED"
+                      : "PREVIEW"}
                   </span>
                 </div>
                 <pre className="bg-code-surface text-on-code-surface rounded-md p-lg font-mono text-mono-md overflow-x-auto leading-relaxed max-h-[340px]">
                   <code>
                     {JSON.stringify(
-                      createdPledge
+                      guardrailRejection
+                        ? guardrailRejection
+                        : createdPledge
                         ? {
                             pledgeId: createdPledge.pledgeId,
+                            status: createdPledge.status,
                             hostelZone: createdPledge.hostelZone,
                             itemType: createdPledge.itemType,
                             quantity: createdPledge.quantity,
                             warmthGrade: createdPledge.warmthGrade,
                             thermalScore: createdPledge.thermalScore,
-                            thermalRating: createdPledge.thermalRating,
                             confidence: Number(
                               Number(createdPledge.confidence || 0).toFixed(2)
                             ),
                             confidencePct: `${Math.round(
                               Number(createdPledge.confidence || 0) * 100
                             )}%`,
-                            recommendedShelter: createdPledge.recommendedShelter,
-                            visionEngine: createdPledge.visionEngine,
+                            topWinterConfidence:
+                              createdPledge.topWinterConfidence,
+                            boundingBoxCount: boundingBoxes.length,
+                            recommendedShelter:
+                              createdPledge.recommendedShelter,
+                            photoHash: createdPledge.photoHash || null,
                             s3Key: createdPledge.s3Key || null,
                           }
                         : {
@@ -501,7 +703,7 @@ export default function DonorIntakePage() {
                     </span>
                     <span className="font-body text-body-sm text-on-success-container">
                       Committed {createdPledge.pledgeId} (
-                      {createdPledge.warmthGrade}) to WarmHands-Pledges &amp;
+                      {createdPledge.warmthGrade}, {createdPledge.status}) &amp;
                       triaged to {createdPledge.recommendedShelter}.
                     </span>
                   </div>
@@ -514,11 +716,11 @@ export default function DonorIntakePage() {
 
             <footer className="pt-lg border-t border-outline flex items-center justify-between gap-md">
               <span className="font-mono text-mono-sm text-on-surface-muted">
-                Table: WarmHands-Pledges (ap-south-1)
+                Table: WarmHands-Pledges + Audit Chain
               </span>
               <button
                 type="button"
-                disabled={submitting}
+                disabled={submitting || testingGuardrail}
                 onClick={handleCommitPledge}
                 className="inline-flex items-center justify-center gap-sm px-lg py-sm rounded bg-primary text-on-primary font-label text-label-md hover:opacity-90 disabled:opacity-60 transition-opacity"
               >

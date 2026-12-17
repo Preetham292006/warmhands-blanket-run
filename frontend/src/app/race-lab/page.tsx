@@ -8,7 +8,9 @@ import {
   DashboardData,
   fetchDashboard,
   resetDemoState,
+  runStressTest,
   Shelter,
+  StressTestResult,
 } from "@/lib/api";
 
 export default function AtomicBatchRaceLabPage() {
@@ -30,6 +32,9 @@ export default function AtomicBatchRaceLabPage() {
     quantity: number;
     shelterStatusAfter: string;
   } | null>(null);
+
+  const [herdRunning, setHerdRunning] = useState(false);
+  const [herdResult, setHerdResult] = useState<StressTestResult | null>(null);
 
   const loadDashboard = useCallback(async (isManual = false) => {
     try {
@@ -72,6 +77,7 @@ export default function AtomicBatchRaceLabPage() {
     setError(null);
     setStatusNotice(null);
     setRaceResult(null);
+    setHerdResult(null);
     try {
       const res = await resetDemoState();
       setStatusNotice(res.message);
@@ -90,17 +96,24 @@ export default function AtomicBatchRaceLabPage() {
     setStatusNotice(null);
     try {
       const claimQty = Math.min(2, shelter.remainingNeed);
-      const res = await claimBatch({
-        shelterId: shelter.shelterId,
-        quantity: claimQty,
-        volunteerName: "Ravi K.",
-        requestTag: "race-lab-single",
-      });
+      const idemKey =
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `racelab-${Date.now()}`;
+      const res = await claimBatch(
+        {
+          shelterId: shelter.shelterId,
+          quantity: claimQty,
+          volunteerName: "Ravi K.",
+          requestTag: "race-lab-single",
+        },
+        idemKey
+      );
       if (!res.ok) {
         setError(res.data.message || "HTTP 409 Conflict");
       } else {
         setStatusNotice(
-          `HTTP 200 OK: Claimed ${claimQty} items for ${shelter.name} (${res.data.dispatch?.dispatchId}).`
+          `HTTP 200 OK (TransactWrite): Claimed ${claimQty} items for ${shelter.name} (${res.data.dispatch?.dispatchId}).`
         );
       }
       await loadDashboard(false);
@@ -144,8 +157,7 @@ export default function AtomicBatchRaceLabPage() {
       ]);
 
       const winner = [resA, resB].find((r) => r.httpStatus === 200);
-      const shelterStatusAfter =
-        winner?.data.shelter?.status || "FULFILLED";
+      const shelterStatusAfter = winner?.data.shelter?.status || "FULFILLED";
 
       setRaceResult({
         thread1: resA,
@@ -164,10 +176,31 @@ export default function AtomicBatchRaceLabPage() {
     }
   };
 
+  const handleRun25ThreadBenchmark = async () => {
+    setHerdRunning(true);
+    setError(null);
+    try {
+      const targetId =
+        selectedShelterId || dashboard?.shelters[0]?.shelterId || undefined;
+      const { data } = await runStressTest(targetId, 25);
+      setHerdResult(data);
+      await loadDashboard(false);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "25-thread benchmark execution failed"
+      );
+    } finally {
+      setHerdRunning(false);
+    }
+  };
+
   const openShelters =
     dashboard?.shelters.filter(
       (s) => s.status === "OPEN" && s.remainingNeed > 0
     ) || [];
+  const conflicts = dashboard?.summary.conflictsPrevented ?? 0;
 
   const renderThreadCard = (
     threadLabel: string,
@@ -198,7 +231,9 @@ export default function AtomicBatchRaceLabPage() {
     const shelterStatusText = !result
       ? "—"
       : isWin
-      ? result.data.shelter?.status || raceResult?.shelterStatusAfter || "FULFILLED"
+      ? result.data.shelter?.status ||
+        raceResult?.shelterStatusAfter ||
+        "FULFILLED"
       : `${raceResult?.shelterStatusAfter || "FULFILLED"} (0 writes)`;
 
     return (
@@ -260,6 +295,10 @@ export default function AtomicBatchRaceLabPage() {
     );
   };
 
+  const maxBucketCount = herdResult
+    ? Math.max(1, ...herdResult.histogramBuckets.map((b) => b.count))
+    : 1;
+
   return (
     <>
       <TopBar
@@ -306,14 +345,16 @@ export default function AtomicBatchRaceLabPage() {
           <div className="flex flex-wrap items-center justify-between gap-md">
             <div>
               <h1 className="font-headline text-headline-lg text-on-surface">
-                Atomic Batch &amp; Race Lab — Distributed Locking
+                Atomic Batch &amp; Race Lab — Multi-Table ACID Transactions
               </h1>
               <p className="font-body text-body-md text-on-surface-secondary">
-                Shelter pickup batches protected by DynamoDB conditional writes against double-claim race conditions.
+                Shelter pickup batches protected by DynamoDB{" "}
+                <span className="font-mono">TransactWriteItems</span> spanning
+                Shelters, Dispatches, and the SHA-256 Audit Chain.
               </p>
             </div>
             <span className="font-mono text-mono-sm text-on-surface-secondary">
-              Lock Mode: Optimistic ConditionalCheck
+              Lock Mode: ACID TransactWriteItems
             </span>
           </div>
 
@@ -355,7 +396,8 @@ export default function AtomicBatchRaceLabPage() {
                           → {shelter.name}
                         </p>
                         <p className="font-mono text-mono-sm text-on-surface-muted">
-                          {shelter.distanceKm} km • {shelter.prioritySummary}
+                          Urgency {shelter.urgencyScore}/100 •{" "}
+                          {shelter.distanceKm} km
                         </p>
                       </div>
                       <footer className="pt-md border-t border-outline flex items-center justify-between gap-sm">
@@ -388,21 +430,21 @@ export default function AtomicBatchRaceLabPage() {
                   <div className="flex flex-col gap-sm">
                     <header className="flex items-center justify-between gap-sm">
                       <span className="font-mono text-mono-sm text-primary">
-                        DYNAMODB LOCK SPEC
+                        ACID TRANSACT SPEC
                       </span>
                       <span className="px-sm py-xs rounded-sm bg-secondary border border-code-muted/30 font-mono text-mono-sm text-on-code-surface">
                         ap-south-1
                       </span>
                     </header>
                     <p className="font-title text-title-md text-on-code-surface">
-                      Single-Writer Atomic Decrement
+                      3-Table Atomic Lock + SHA-256 Chain
                     </p>
                     <code className="font-mono text-mono-sm text-code-muted leading-relaxed block">
-                      Operation: UpdateItem (WarmHands-Shelters)
+                      1. Update WarmHands-Shelters (#status=:open)
                       <br />
-                      Condition: #status = :open AND remainingNeed &gt;= :qty
+                      2. Put WarmHands-Dispatches
                       <br />
-                      On Zero: SET #status = &quot;FULFILLED&quot;
+                      3. Put WarmHands-Audit + meta-ledger-head
                     </code>
                   </div>
                   <footer className="pt-md border-t border-code-muted/20 flex items-center justify-between gap-sm">
@@ -411,7 +453,7 @@ export default function AtomicBatchRaceLabPage() {
                       {dashboard?.shelters.length ?? 5}
                     </span>
                     <span className="font-mono text-mono-sm text-success">
-                      409 Guard Active
+                      Idempotency + 409 Guard
                     </span>
                   </footer>
                 </article>
@@ -420,18 +462,187 @@ export default function AtomicBatchRaceLabPage() {
           </div>
         </section>
 
-        {/* Bottom Highlighted Engineering Panel: Concurrency & Race-Condition Stress Test */}
+        {/* 25-Thread Server-Side Thundering Herd Benchmark Panel */}
+        <section className="bg-surface-elevated border border-outline-strong rounded-md p-xl flex flex-col gap-lg">
+          <header className="flex flex-wrap items-center justify-between gap-lg border-b border-outline pb-lg">
+            <div className="flex flex-col gap-xs">
+              <span className="font-mono text-mono-sm text-on-secondary bg-secondary px-sm py-xs rounded-sm w-fit">
+                SERVER-SIDE CONCURRENT CONTENTION
+              </span>
+              <h2 className="font-headline text-headline-md text-on-surface">
+                25-Thread DynamoDB Thundering Herd Benchmark
+              </h2>
+              <p className="font-body text-body-sm text-on-surface-secondary">
+                Executes 25 genuinely simultaneous server-side Lambda-to-DynamoDB{" "}
+                <span className="font-mono">TransactWriteItems</span> claim
+                attempts via <span className="font-mono">ThreadPoolExecutor(max_workers=25)</span>.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={herdRunning}
+              onClick={handleRun25ThreadBenchmark}
+              className="inline-flex items-center justify-center gap-sm px-lg py-md rounded bg-secondary text-on-secondary font-label text-label-md hover:opacity-90 disabled:opacity-50 transition-opacity shrink-0"
+            >
+              <span className="material-symbols-outlined text-title-md">
+                speed
+              </span>
+              <span>
+                {herdRunning
+                  ? "Running 25 Concurrent Threads..."
+                  : "Run 25-Thread Stress Test"}
+              </span>
+            </button>
+          </header>
+
+          {herdResult ? (
+            <div className="flex flex-col gap-lg">
+              {/* Top Metric Strip: Distribution + Invariant */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-lg items-stretch">
+                <div className="lg:col-span-7 bg-surface border border-outline rounded-md p-lg flex flex-col justify-between gap-md">
+                  <div className="flex items-center justify-between">
+                    <span className="font-label text-label-md text-on-surface">
+                      HTTP Status Distribution ({herdResult.requestedThreads}{" "}
+                      Concurrent Threads on {herdResult.batchCode})
+                    </span>
+                    <span className="font-mono text-mono-sm text-on-surface-muted">
+                      Dispatch: {herdResult.winningDispatchId || "None"}
+                    </span>
+                  </div>
+
+                  {/* Proportional Distribution Bar */}
+                  <div className="w-full h-8 rounded-sm overflow-hidden flex border border-outline">
+                    <div
+                      style={{
+                        width: `${
+                          (herdResult.winners200 / herdResult.requestedThreads) *
+                          100
+                        }%`,
+                      }}
+                      className="bg-success text-on-error flex items-center justify-center font-mono text-mono-sm font-semibold min-w-[64px]"
+                    >
+                      {herdResult.winners200}× 200
+                    </div>
+                    <div
+                      style={{
+                        width: `${
+                          (herdResult.conflicts409 /
+                            herdResult.requestedThreads) *
+                          100
+                        }%`,
+                      }}
+                      className="bg-error text-on-error flex items-center justify-center font-mono text-mono-sm font-semibold"
+                    >
+                      {herdResult.conflicts409}× 409 Conflict
+                    </div>
+                  </div>
+
+                  {/* Latency Percentiles */}
+                  <div className="grid grid-cols-5 gap-sm">
+                    {(
+                      [
+                        ["min", herdResult.latencyMs.min],
+                        ["p50", herdResult.latencyMs.p50],
+                        ["p95", herdResult.latencyMs.p95],
+                        ["p99", herdResult.latencyMs.p99],
+                        ["max", herdResult.latencyMs.max],
+                      ] as const
+                    ).map(([label, val]) => (
+                      <div
+                        key={label}
+                        className="bg-surface-elevated border border-outline rounded-sm p-sm"
+                      >
+                        <span className="font-label text-label-sm uppercase text-on-surface-muted block">
+                          {label}
+                        </span>
+                        <span className="font-mono text-mono-md text-on-surface tabular-nums">
+                          {val}ms
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Right: Invariant Proof + Histogram */}
+                <div className="lg:col-span-5 bg-surface border border-outline rounded-md p-lg flex flex-col justify-between gap-md">
+                  <div
+                    className={`p-md rounded-sm border flex items-center justify-between gap-sm ${
+                      herdResult.invariantHolds
+                        ? "bg-success-container border-success text-on-success-container"
+                        : "bg-error-container border-error text-on-error-container"
+                    }`}
+                  >
+                    <div className="flex flex-col">
+                      <span className="font-mono text-mono-md font-semibold">
+                        {herdResult.initialNeed} - {herdResult.finalNeed} ={" "}
+                        {herdResult.claimedTotal} | Oversold:{" "}
+                        {herdResult.oversoldCount}
+                      </span>
+                      <span className="font-body text-body-sm">
+                        {herdResult.invariantHolds
+                          ? "ACID CONSERVATION INVARIANT VERIFIED"
+                          : "INVARIANT VIOLATION"}
+                      </span>
+                    </div>
+                    <span className="material-symbols-outlined text-headline-md">
+                      {herdResult.invariantHolds ? "verified" : "error"}
+                    </span>
+                  </div>
+
+                  {/* Latency Histogram */}
+                  <div className="flex flex-col gap-xs">
+                    <span className="font-label text-label-sm uppercase text-on-surface-secondary">
+                      Thread Latency Histogram
+                    </span>
+                    <div className="flex flex-col gap-xs">
+                      {herdResult.histogramBuckets.map((b) => (
+                        <div
+                          key={b.label}
+                          className="flex items-center gap-sm font-mono text-mono-sm"
+                        >
+                          <span className="w-20 text-on-surface-muted shrink-0">
+                            {b.label}
+                          </span>
+                          <div className="flex-1 h-3 bg-surface-muted rounded-sm overflow-hidden">
+                            <div
+                              style={{
+                                width: `${(b.count / maxBucketCount) * 100}%`,
+                              }}
+                              className="h-full bg-primary rounded-sm"
+                            />
+                          </div>
+                          <span className="w-8 text-right tabular-nums text-on-surface">
+                            {b.count}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="bg-surface border border-outline rounded-md p-lg font-mono text-mono-sm text-on-surface-muted">
+              Click &quot;Run 25-Thread Stress Test&quot; to fire 25 concurrent
+              DynamoDB TransactWriteItems requests inside Lambda and measure p50 /
+              p95 / p99 contention latency.
+            </div>
+          )}
+        </section>
+
+        {/* Existing 2-Thread Browser Promise.all Race Lab */}
         <section className="bg-surface-elevated border border-outline-strong rounded-md p-xl flex flex-col gap-lg">
           <header className="flex flex-wrap items-center justify-between gap-lg border-b border-outline pb-lg">
             <div className="flex flex-col gap-xs">
               <span className="font-mono text-mono-sm text-on-primary-container bg-primary-container px-sm py-xs rounded-sm w-fit">
-                ENGINEERING STRESS TEST
+                BROWSER-TO-API RACE TEST
               </span>
               <h2 className="font-headline text-headline-md text-on-surface">
-                Concurrency &amp; Race-Condition Stress Test
+                2-Thread Client Concurrency Comparison
               </h2>
               <p className="font-body text-body-sm text-on-surface-secondary">
-                Fires two parallel POST /claims requests (Promise.all) for the selected shelter&apos;s full remainingNeed to guarantee one HTTP 200 winner and one HTTP 409 Conflict.
+                Fires two parallel browser POST /claims requests (Promise.all)
+                for the selected shelter&apos;s full remainingNeed.
               </p>
             </div>
             <div className="flex items-center gap-sm shrink-0">
@@ -478,7 +689,9 @@ export default function AtomicBatchRaceLabPage() {
             <div className="bg-warning-container border border-warning rounded-md p-md flex items-center justify-between gap-md">
               <span className="font-body text-body-sm text-on-warning-container">
                 All 5 Hyderabad shelter batches are currently FULFILLED. Click{" "}
-                <strong>Reset Demo State</strong> in the top bar (or here) to restore OPEN inventory before running another [200, 409] race test.
+                <strong>Reset Demo State</strong> in the top bar (or here) to
+                restore OPEN inventory before running another [200, 409] race
+                test.
               </span>
               <button
                 type="button"
@@ -509,18 +722,19 @@ export default function AtomicBatchRaceLabPage() {
           <div className="bg-code-surface text-on-code-surface rounded-md p-lg flex flex-col gap-xs">
             <div className="flex items-center justify-between">
               <span className="font-label text-label-sm uppercase text-code-muted">
-                DynamoDB UpdateItem ConditionExpression Executed
+                DynamoDB TransactWriteItems ConditionExpression Executed
               </span>
               <span className="font-mono text-mono-sm text-code-muted tabular-nums">
-                {dashboard?.summary.conflictsPrevented ?? 0}{" "}
-                {(dashboard?.summary.conflictsPrevented ?? 0) === 1
-                  ? "Conflict"
-                  : "Conflicts"}{" "}
-                Prevented in DynamoDB
+                {conflicts}{" "}
+                {conflicts === 1 ? "Conflict" : "Conflicts"} Prevented in
+                DynamoDB
               </span>
             </div>
             <code className="font-mono text-mono-md text-on-code-surface block overflow-x-auto">
-              ConditionExpression: &quot;#status = :open AND remainingNeed &gt;= :qty&quot; | UpdateExpression: &quot;SET remainingNeed = remainingNeed - :qty, updatedAt = :ts&quot;
+              TransactWriteItems: [Update(WarmHands-Shelters, &quot;#status =
+              :open AND remainingNeed &gt;= :qty&quot;),
+              Put(WarmHands-Dispatches), Put(WarmHands-Audit +
+              meta-ledger-head)]
             </code>
           </div>
         </section>

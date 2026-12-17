@@ -5,6 +5,7 @@
   "pledgesTable": "WarmHands-Pledges",
   "sheltersTable": "WarmHands-Shelters",
   "dispatchesTable": "WarmHands-Dispatches",
+  "auditTable": "WarmHands-Audit",
   "snsTopicArn": "arn:aws:sns:ap-south-1:677132534042:warmhands-dispatch-alerts",
   "roleArn": "arn:aws:iam::677132534042:role/WarmHands-Lambda-Role",
   "lambdaArn": "arn:aws:lambda:ap-south-1:677132534042:function:warmhands-api",
