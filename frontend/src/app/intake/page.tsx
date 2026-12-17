@@ -553,7 +553,7 @@ export default function DonorIntakePage() {
                     {step1Done ? "check_circle" : "cloud_upload"}
                   </span>
                   <span>
-                    1. {selectedFile ? "S3 + SHA-256" : "Photo Optional"}
+                    1. {selectedFile ? "S3 + SHA-256" : "Text Heuristic (no photo)"}
                   </span>
                 </div>
                 <span className="material-symbols-outlined text-on-surface-muted text-title-md">
@@ -605,7 +605,9 @@ export default function DonorIntakePage() {
                     }`}
                   >
                     Triage Gate: {createdPledge.status} (
-                    {createdPledge.status === "AUTO_VERIFIED"
+                    {createdPledge.gradingSource === "text-heuristic"
+                      ? "Text Heuristic (no photo)"
+                      : createdPledge.status === "AUTO_VERIFIED"
                       ? "Winter Label >= 80%"
                       : "Human-in-the-Loop Review"}
                     )
@@ -677,6 +679,11 @@ export default function DonorIntakePage() {
                             boundingBoxCount: boundingBoxes.length,
                             recommendedShelter:
                               createdPledge.recommendedShelter,
+                            gradingSource:
+                              createdPledge.gradingSource ||
+                              (createdPledge.s3Key
+                                ? "amazon-rekognition"
+                                : "text-heuristic"),
                             photoHash: createdPledge.photoHash || null,
                             s3Key: createdPledge.s3Key || null,
                           }

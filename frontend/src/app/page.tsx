@@ -368,7 +368,7 @@ export default function CommandOverviewPage() {
                   Hyderabad Geospatial Logistics &amp; Urgency Map
                 </h2>
                 <span className="font-mono text-mono-sm px-sm py-xs rounded-sm bg-surface-muted border border-outline text-on-surface-secondary">
-                  CartoDB Positron • Haversine + Open-Meteo
+                  OpenStreetMap • Haversine + Open-Meteo
                 </span>
               </div>
               <p className="font-body text-body-sm text-on-surface-muted">

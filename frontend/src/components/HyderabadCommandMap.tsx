@@ -30,15 +30,10 @@ export default function HyderabadCommandMap({
       scrollWheelZoom: false,
     });
 
-    L.tileLayer(
-      "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
-      {
-        attribution:
-          '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-        subdomains: "abcd",
-        maxZoom: 19,
-      }
-    ).addTo(map);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap contributors",
+      maxZoom: 19,
+    }).addTo(map);
 
     const group = L.layerGroup().addTo(map);
     mapRef.current = map;
@@ -59,13 +54,32 @@ export default function HyderabadCommandMap({
     const hubMap = new Map<string, HostelHub>();
     hostelHubs.forEach((hub) => {
       hubMap.set(hub.id, hub);
-      const pinIcon = L.divIcon({
-        className: "warmhands-hostel-pin",
-        html: `<div style="display:flex;align-items:center;gap:4px;background:#0F172A;color:#FFFFFF;padding:2px 6px;border-radius:4px;font-family:JetBrains Mono,monospace;font-size:10px;font-weight:600;white-space:nowrap;border:1px solid #334155;box-shadow:0 1px 3px rgba(0,0,0,0.2);">${hub.id}</div>`,
-        iconSize: [90, 20],
-        iconAnchor: [45, 10],
-      });
-      L.marker([hub.lat, hub.lng], { icon: pinIcon })
+      const direction =
+        hub.id === "Hostel-C"
+          ? "right"
+          : hub.id === "Hostel-A"
+          ? "left"
+          : "top";
+      const offset: [number, number] =
+        hub.id === "Hostel-C"
+          ? [12, -2]
+          : hub.id === "Hostel-A"
+          ? [-12, -2]
+          : [0, -10];
+
+      L.circleMarker([hub.lat, hub.lng], {
+        radius: 5,
+        color: "#FFFFFF",
+        weight: 2,
+        fillColor: "#0F172A",
+        fillOpacity: 1,
+      })
+        .bindTooltip(hub.id, {
+          permanent: true,
+          direction,
+          offset,
+          className: "warmhands-hub-tooltip",
+        })
         .bindPopup(
           `<div style="font-family:Inter,sans-serif;font-size:12px;">
             <strong style="color:#0F172A;">${hub.name}</strong><br/>
@@ -167,7 +181,7 @@ export default function HyderabadCommandMap({
   return (
     <div
       ref={containerRef}
-      className="w-full h-[320px] rounded-md border border-outline overflow-hidden z-10"
+      className="warmhands-light-map w-full h-[320px] rounded-md border border-outline overflow-hidden z-10"
       aria-label="Hyderabad winter logistics geospatial map"
     />
   );

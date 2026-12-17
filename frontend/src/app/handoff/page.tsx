@@ -11,7 +11,7 @@ const COPY: Record<
   Lang,
   {
     title: string;
-    subtitle: string;
+    subtitlePrefix: string;
     shelterLabel: string;
     wardenLabel: string;
     routeLabel: string;
@@ -29,7 +29,7 @@ const COPY: Record<
 > = {
   en: {
     title: "Shelter Warden Delivery Handoff",
-    subtitle: "HMAC-SHA256 verified batch confirmation • ap-south-1",
+    subtitlePrefix: "HMAC-SHA256 verified batch confirmation",
     shelterLabel: "Destination Shelter",
     wardenLabel: "Shelter Warden",
     routeLabel: "Dispatch Route",
@@ -37,7 +37,7 @@ const COPY: Record<
     itemsLabel: "Batch Quantity & Gear",
     statusLabel: "Current Stage",
     noteLabel: "Warden Inspection Note (Optional)",
-    notePlaceholder: "All winter kits received in dry, clean condition",
+    notePlaceholder: "All kits received dry & clean",
     confirmBtn: "Confirm Delivery",
     confirmingBtn: "Confirming in DynamoDB...",
     confirmedBadge: "DELIVERY CONFIRMED & LOGGED TO HASH CHAIN",
@@ -46,7 +46,7 @@ const COPY: Record<
   },
   te: {
     title: "షెల్టర్ వార్డెన్ డెలివరీ నిర్ధారణ",
-    subtitle: "HMAC-SHA256 ధృవీకరించబడిన బ్యాచ్ నిర్ధారణ • ap-south-1",
+    subtitlePrefix: "HMAC-SHA256 ధృవీకరించబడిన బ్యాచ్ నిర్ధారణ",
     shelterLabel: "గమ్యస్థాన షెల్టర్",
     wardenLabel: "షెల్టర్ వార్డెన్",
     routeLabel: "రవాణా మార్గం",
@@ -54,7 +54,7 @@ const COPY: Record<
     itemsLabel: "బ్యాచ్ పరిమాణం & దుస్తులు",
     statusLabel: "ప్రస్తుత దశ",
     noteLabel: "వార్డెన్ తనిఖీ గమనిక (ఐచ్ఛికం)",
-    notePlaceholder: "శీతాకాలపు దుస్తులు మరియు దుప్పట్లు శుభ్రంగా అందాయి",
+    notePlaceholder: "అన్నీ శుభ్రంగా అందినవి",
     confirmBtn: "డెలివరీ నిర్ధారించండి",
     confirmingBtn: "DynamoDB లో నమోదు అవుతోంది...",
     confirmedBadge: "డెలివరీ నిర్ధారించబడింది మరియు ఆడిట్ లాగ్ చేయబడింది",
@@ -63,7 +63,7 @@ const COPY: Record<
   },
   hi: {
     title: "शेल्टर वार्डन डिलीवरी पुष्टि",
-    subtitle: "HMAC-SHA256 सत्यापित बैच पुष्टि • ap-south-1",
+    subtitlePrefix: "HMAC-SHA256 सत्यापित बैच पुष्टि",
     shelterLabel: "गंतव्य आश्रय स्थल",
     wardenLabel: "शेल्टर वार्डन",
     routeLabel: "डिस्पैच मार्ग",
@@ -71,7 +71,7 @@ const COPY: Record<
     itemsLabel: "बैच मात्रा एवं शीतकालीन सामग्री",
     statusLabel: "वर्तमान चरण",
     noteLabel: "वार्डन निरीक्षण टिप्पणी (वैकल्पिक)",
-    notePlaceholder: "सभी जैकेट और कंबल सुरक्षित एवं साफ स्थिति में प्राप्त हुए",
+    notePlaceholder: "सभी किट साफ एवं सुरक्षित प्राप्त",
     confirmBtn: "डिलीवरी की पुष्टि करें",
     confirmingBtn: "DynamoDB में दर्ज हो रहा है...",
     confirmedBadge: "डिलीवरी की पुष्टि हो गई और हैश-चेन में दर्ज हो गई",
@@ -190,7 +190,8 @@ function HandoffContent() {
             {t.title}
           </h1>
           <p className="font-mono text-mono-sm text-on-surface-muted">
-            {t.subtitle}
+            {t.subtitlePrefix} •{" "}
+            <span className="whitespace-nowrap">ap-south-1</span>
           </p>
         </div>
 

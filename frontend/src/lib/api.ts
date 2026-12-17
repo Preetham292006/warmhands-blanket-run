@@ -34,6 +34,7 @@ export interface Pledge {
   detectedLabels?: DetectedLabel[];
   boundingBoxes?: BoundingBox[];
   visionEngine?: string;
+  gradingSource?: string;
   recommendedShelterId: string;
   recommendedShelter: string;
   status: string;
@@ -111,6 +112,7 @@ export interface RankedCandidate {
 
 export interface DecisionExplanation {
   reason: string;
+  originStatusLabel?: string;
   spikedShelterName?: string;
   oldShelterName: string;
   newShelterName: string;
@@ -493,6 +495,19 @@ export async function triggerDlqTest(): Promise<{
     throw new Error(data.message || `DLQ test failed (${res.status})`);
   }
   return data;
+}
+
+export async function purgeDlq(): Promise<QueueHealth> {
+  const base = assertApiUrl();
+  const res = await fetch(`${base}/queue-purge`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.message || `Queue purge failed (${res.status})`);
+  }
+  return data as QueueHealth;
 }
 
 export async function fetchHandoff(

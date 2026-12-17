@@ -96,7 +96,23 @@ def test_jacket_bbox_and_duplicate_photo_409(api_url: str) -> None:
     assert p1.status_code == 201
     pledge = p1.json()["pledge"]
     assert pledge["status"] in ("AUTO_VERIFIED", "NEEDS_REVIEW")
+    assert pledge["gradingSource"] == "amazon-rekognition"
     assert len(pledge.get("boundingBoxes", [])) >= 1
+
+    # Also verify image-optional pledge records gradingSource == "text-heuristic"
+    opt = requests.post(
+        f"{api_url}/pledges",
+        json={
+            "donorName": "Text Heuristic Donor",
+            "hostelZone": "Hostel-C",
+            "itemCategory": "Wool Blanket",
+            "quantity": 2,
+            "conditionNotes": "Clean wool winter blanket",
+        },
+        timeout=15,
+    )
+    assert opt.status_code == 201
+    assert opt.json()["pledge"]["gradingSource"] == "text-heuristic"
 
     up2 = requests.post(
         f"{api_url}/upload-url",
@@ -173,16 +189,31 @@ def test_25_thread_thundering_herd_invariant(api_url: str) -> None:
 
 
 def test_deterministic_cost_aware_reroute(api_url: str) -> None:
-    resp = requests.post(
+    r1 = requests.post(
         f"{api_url}/dispatches/action",
         json={"dispatchId": "DSP-SEED01", "action": "REROUTE"},
         timeout=20,
     )
-    assert resp.status_code == 200
-    exp = resp.json()["decisionExplanation"]
-    assert exp["newUrgency"] > exp["oldUrgency"]
-    assert exp["urgencyDelta"] > 0
-    assert len(exp["candidatesRanked"]) >= 1
+    assert r1.status_code == 200
+    exp1 = r1.json()["decisionExplanation"]
+    assert "+-" not in exp1["reason"]
+    if exp1["oldUrgency"] < 96:
+        assert exp1["newUrgency"] > exp1["oldUrgency"]
+        assert exp1["urgencyDelta"] > 0
+    assert len(exp1["candidatesRanked"]) >= 1
+
+    # Second sequential reroute on the same dispatch must never contain +- or invert when < 96
+    r2 = requests.post(
+        f"{api_url}/dispatches/action",
+        json={"dispatchId": "DSP-SEED01", "action": "REROUTE"},
+        timeout=20,
+    )
+    assert r2.status_code == 200
+    exp2 = r2.json()["decisionExplanation"]
+    assert "+-" not in exp2["reason"]
+    if exp2["oldUrgency"] < 96:
+        assert exp2["newUrgency"] > exp2["oldUrgency"]
+        assert exp2["urgencyDelta"] > 0
 
 
 def test_hmac_handoff_tamper_403_and_valid_confirm(api_url: str) -> None:
@@ -222,16 +253,25 @@ def test_hmac_handoff_tamper_403_and_valid_confirm(api_url: str) -> None:
 
 
 def test_audit_verify_and_queue_health(api_url: str) -> None:
-    # Brief pause so SQS worker finishes async SNS publish
-    time.sleep(2.5)
     audit = requests.get(f"{api_url}/audit/verify", timeout=15).json()
     assert audit["valid"] is True
     assert audit["blocksChecked"] >= 4
     assert audit["brokenAtSeq"] is None
 
-    qh = requests.get(f"{api_url}/queue-health", timeout=15).json()
+    # Poll queue health briefly until SQS worker Lambda cold-start completes async SNS publish
+    qh = {}
+    for _ in range(10):
+        qh = requests.get(f"{api_url}/queue-health", timeout=15).json()
+        if qh.get("processedCount", 0) >= 1 and qh.get("lastAsyncSnsMessageId") not in ("", "awaiting-async-worker"):
+            break
+        time.sleep(1.5)
+
     assert qh["queueName"] == "warmhands-dispatch-queue"
     assert qh["dlqName"] == "warmhands-dispatch-dlq"
     assert qh["workerFunction"] == "warmhands-dispatch-worker"
     assert qh["processedCount"] >= 1
     assert qh["lastAsyncSnsMessageId"] not in ("", "awaiting-async-worker")
+
+    purge = requests.post(f"{api_url}/queue-purge", timeout=15)
+    assert purge.status_code == 200
+    assert purge.json()["dlqMessages"] == 0

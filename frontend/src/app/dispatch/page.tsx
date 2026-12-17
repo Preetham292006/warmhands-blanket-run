@@ -10,10 +10,16 @@ import {
   fetchDashboard,
   fetchQueueHealth,
   performDispatchAction,
+  purgeDlq,
   QueueHealth,
   triggerDlqTest,
   verifyAuditChain,
 } from "@/lib/api";
+
+function formatDelta(val: number): string {
+  const rounded = Math.round(val * 10) / 10;
+  return rounded >= 0 ? `+${rounded}` : `${rounded}`;
+}
 
 const FINOPS_ROWS = [
   {
@@ -70,6 +76,7 @@ export default function LiveDispatchAuditPage() {
   const [acting, setActing] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [testingDlq, setTestingDlq] = useState(false);
+  const [purgingDlq, setPurgingDlq] = useState(false);
   const [dlqNotice, setDlqNotice] = useState<string | null>(null);
   const [auditVerify, setAuditVerify] = useState<AuditVerifyResult | null>(
     null
@@ -182,6 +189,21 @@ export default function LiveDispatchAuditPage() {
     }
   };
 
+  const handlePurgeDlq = async () => {
+    setPurgingDlq(true);
+    setDlqNotice(null);
+    setError(null);
+    try {
+      const qh = await purgeDlq();
+      setQueueHealth(qh);
+      setDlqNotice("Drained warmhands-dispatch-queue and warmhands-dispatch-dlq to 0 messages.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "DLQ purge failed");
+    } finally {
+      setPurgingDlq(false);
+    }
+  };
+
   return (
     <>
       <TopBar
@@ -259,9 +281,14 @@ export default function LiveDispatchAuditPage() {
                 </button>
                 <button
                   type="button"
-                  disabled={acting || !activeDispatch}
+                  disabled={
+                    acting ||
+                    !activeDispatch ||
+                    activeDispatch.status === "DELIVERED" ||
+                    currentStage >= 3
+                  }
                   onClick={() => handleAction("REROUTE")}
-                  className="inline-flex items-center justify-center gap-xs px-md py-sm rounded bg-warning-container border border-warning text-on-warning-container font-label text-label-md hover:opacity-90 disabled:opacity-50 transition-opacity"
+                  className="inline-flex items-center justify-center gap-xs px-md py-sm rounded bg-warning-container border border-warning text-on-warning-container font-label text-label-md hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity"
                 >
                   <span className="material-symbols-outlined text-title-md">
                     alt_route
@@ -353,16 +380,19 @@ export default function LiveDispatchAuditPage() {
                   <div className="flex flex-wrap items-center gap-md font-mono text-mono-sm text-on-surface-secondary">
                     <span>
                       Urgency:{" "}
-                      {displayedExplanation.oldShelterPreSpikeUrgency ??
-                        displayedExplanation.oldUrgency}{" "}
+                      {displayedExplanation.originStatusLabel === "FULFILLED"
+                        ? "FULFILLED"
+                        : displayedExplanation.oldShelterPreSpikeUrgency ??
+                          displayedExplanation.oldUrgency}{" "}
                       →{" "}
                       <strong className="text-primary">
                         {displayedExplanation.newShelterPostSpikeUrgency ??
                           displayedExplanation.newUrgency}
                         /100
                       </strong>{" "}
-                      {typeof displayedExplanation.urgencyDelta === "number"
-                        ? `(+${displayedExplanation.urgencyDelta})`
+                      {displayedExplanation.originStatusLabel !== "FULFILLED" &&
+                      typeof displayedExplanation.urgencyDelta === "number"
+                        ? `(${formatDelta(displayedExplanation.urgencyDelta)})`
                         : ""}
                     </span>
                     <span>Detour: +{displayedExplanation.detourKm} km</span>
@@ -535,6 +565,21 @@ export default function LiveDispatchAuditPage() {
                 <span>
                   {testingDlq ? "Enqueuing Poison Pill..." : "Test DLQ Resilience"}
                 </span>
+              </button>
+              <button
+                type="button"
+                disabled={
+                  purgingDlq ||
+                  ((queueHealth?.dlqMessages ?? 0) === 0 &&
+                    (queueHealth?.messagesVisible ?? 0) === 0)
+                }
+                onClick={handlePurgeDlq}
+                className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-elevated border border-outline text-on-surface font-label text-label-md hover:bg-surface-muted disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <span className="material-symbols-outlined text-title-md">
+                  delete_sweep
+                </span>
+                <span>{purgingDlq ? "Purging..." : "Purge DLQ"}</span>
               </button>
             </div>
           </div>

@@ -1,4 +1,4 @@
-# WarmHands (Blanket Run) v2.5
+# WarmHands (Blanket Run) v2.6
 
 **Civic-Tech Winter Gear Logistics Command Center** — built 100% on native AWS free-tier services in **`ap-south-1` (Mumbai)** with zero external API keys.
 
@@ -11,7 +11,7 @@
 ## 2-Minute Judge Quick-Test Path
 
 1. **Reset Demo State (`/`):** Open https://main.d3rg44erd9tgz9.amplifyapp.com and click **Reset Demo State** in the top bar (or verify 5 `OPEN` Hyderabad shelters are displayed).
-2. **Weather & Geospatial Triage (`/`):** Toggle between **`Hyderabad Tonight: <low>°C (Now <cur>°C)`** and **`Simulated Cold Snap: 9°C`** to watch shelter urgency scores and Leaflet map markers recompute live via Open-Meteo + Haversine weighting.
+2. **Weather & Geospatial Triage (`/`):** Toggle between **`Hyderabad Tonight: <low>°C (Now <cur>°C)`** and **`Simulated Cold Snap: 9°C`** to watch shelter urgency scores and OpenStreetMap Leaflet markers recompute live via Open-Meteo + Haversine weighting.
 3. **Computer Vision Guardrails (`/intake`):** Click **Test Invalid Item Guardrail (422)** to prove real Amazon Rekognition rejects non-winter items (`UNSUPPORTED_ITEM`), then upload a winter jacket/blanket JPEG/PNG to see **SVG bounding boxes**, **`AUTO_VERIFIED`** gating, and **`409 DUPLICATE_PHOTO`** on re-upload.
 4. **ACID Concurrency & 25-Thread Benchmark (`/race-lab`):** Click **Run 25-Thread Stress Test** to observe `1× 200 OK`, `24× 409 Conflict`, `0` oversold items, and `p50/p95/p99` DynamoDB `TransactWriteItems` latency.
 5. **Async SQS Pipeline, Reroute Optimizer, QR Handoff & Hash Chain (`/dispatch`):**
@@ -78,18 +78,18 @@ flowchart LR
 
 ## Automated `pytest` Verification Summary
 
-Executed `backend/.venv/Scripts/python.exe -m pytest backend/tests/test_warmhands_suite.py -v` against live `ap-south-1`: **8 passed in 9.22s**:
+Executed `backend/.venv/Scripts/python.exe -m pytest backend/tests/test_warmhands_suite.py -v` against live `ap-south-1`: **8 passed in 14.16s**:
 
 | Test Case | Verified Assertion | Result |
 |---|---|---|
 | `test_weather_tonight_min_and_urgency_math` | Open-Meteo `tonightMinTempC` drives urgency; `9°C` cold snap increases urgency | PASSED |
 | `test_non_winter_guardrail_422` | Rekognition rejects non-winter item with `422 UNSUPPORTED_ITEM` | PASSED |
-| `test_jacket_bbox_and_duplicate_photo_409` | Jacket upload returns `201` + bounding boxes; duplicate returns `409 DUPLICATE_PHOTO` | PASSED |
+| `test_jacket_bbox_and_duplicate_photo_409` | Jacket upload returns `201` (`amazon-rekognition`) + bounding boxes; photo-free records `text-heuristic`; duplicate returns `409 DUPLICATE_PHOTO` | PASSED |
 | `test_idempotency_key_replay` | Retried `POST /claims` with same `Idempotency-Key` returns `idempotentReplay: true` | PASSED |
 | `test_25_thread_thundering_herd_invariant` | 25 concurrent threads yield `1× 200`, `24× 409`, `0` oversold, `invariantHolds=true` | PASSED |
-| `test_deterministic_cost_aware_reroute` | Spike reroute strictly guarantees `newUrgency > oldUrgency` & ranked candidates | PASSED |
+| `test_deterministic_cost_aware_reroute` | 2 sequential reroutes strictly guarantee `newUrgency > oldUrgency` (<96) & zero `+-` formatting | PASSED |
 | `test_hmac_handoff_tamper_403_and_valid_confirm` | Tampered token returns `403`; valid HMAC confirms delivery (`DELIVERED`) | PASSED |
-| `test_audit_verify_and_queue_health` | SHA-256 chain `valid=true`; SQS worker async SNS `processedCount >= 1` | PASSED |
+| `test_audit_verify_and_queue_health` | SHA-256 chain `valid=true`; SQS worker async SNS `processedCount >= 1`; `POST /queue-purge` drains DLQ to `0` | PASSED |
 
 ---
 

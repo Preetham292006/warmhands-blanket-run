@@ -13,3 +13,23 @@
   direction: ltr;
   vertical-align: middle;
 }
+
+.warmhands-light-map .leaflet-tile-pane {
+  filter: grayscale(60%) brightness(105%) contrast(92%);
+}
+
+.warmhands-hub-tooltip {
+  background-color: #0F172A !important;
+  color: #FFFFFF !important;
+  border: 1px solid #334155 !important;
+  border-radius: 4px !important;
+  font-family: "JetBrains Mono", monospace !important;
+  font-size: 10px !important;
+  font-weight: 600 !important;
+  padding: 2px 6px !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2) !important;
+}
+
+.warmhands-hub-tooltip::before {
+  display: none !important;
+}

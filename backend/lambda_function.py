@@ -414,9 +414,9 @@ def compute_shelter_urgency(
     dist_km = haversine_km(hub["lat"], hub["lng"], s_lat, s_lng)
 
     thermal_risk = max(0.0, min(1.0, (24.0 - effective_temp_c) / 16.0))
-    # Allow emergency surge ratio up to 1.35 when arriving residents exceed baseline capacity
-    deficit_ratio = max(0.0, min(1.35, remaining / total_cap))
-    vulnerable_weight = max(0.0, min(1.25, vulnerable / 45.0))
+    # Allow emergency surge ratio up to 1.60 when arriving residents exceed baseline capacity
+    deficit_ratio = max(0.0, min(1.60, remaining / total_cap))
+    vulnerable_weight = max(0.0, min(1.45, vulnerable / 45.0))
     proximity_bonus = max(0.0, min(1.0, 1.0 - (dist_km / 18.0)))
 
     if shelter.get("status") != "OPEN" or remaining <= 0:
@@ -680,8 +680,9 @@ def run_thermal_triage(
         "visionEngine": (
             "Amazon Rekognition DetectLabels + Thermal Triage Engine"
             if image_provided
-            else "Thermal Triage Engine (Photo Optional Mode)"
+            else "Thermal Triage Engine (Text Heuristic - No Photo)"
         ),
+        "gradingSource": "amazon-rekognition" if image_provided else "text-heuristic",
     }
 
 
@@ -1033,6 +1034,7 @@ def handle_create_pledge(event: dict[str, Any]) -> dict[str, Any]:
             for b in triage["boundingBoxes"]
         ],
         "visionEngine": triage["visionEngine"],
+        "gradingSource": triage["gradingSource"],
         "recommendedShelterId": rec_shelter_id,
         "recommendedShelter": rec_shelter_name,
         "status": triage["triageStatus"],
@@ -1595,6 +1597,41 @@ def handle_stress_test(event: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+def fmt_delta(val: float) -> str:
+    """Format a numeric delta with an explicit + or - sign (never +-)."""
+    rounded = round(val, 1)
+    return f"+{rounded}" if rounded >= 0 else f"{rounded}"
+
+
+def drain_sqs_queue(queue_url: str) -> None:
+    """Purge or drain all messages from an SQS queue, handling 60s PurgeQueueInProgress."""
+    if not queue_url:
+        return
+    try:
+        sqs_client.purge_queue(QueueUrl=queue_url)
+        return
+    except ClientError as exc:
+        code = exc.response.get("Error", {}).get("Code", "")
+        if "PurgeQueueInProgress" not in code and "AWS.SimpleQueueService.PurgeQueueInProgress" not in str(exc):
+            return
+
+    for _ in range(5):
+        resp = sqs_client.receive_message(
+            QueueUrl=queue_url,
+            MaxNumberOfMessages=10,
+            WaitTimeSeconds=1,
+            VisibilityTimeout=5,
+        )
+        msgs = resp.get("Messages", [])
+        if not msgs:
+            break
+        entries = [
+            {"Id": str(i), "ReceiptHandle": m["ReceiptHandle"]}
+            for i, m in enumerate(msgs)
+        ]
+        sqs_client.delete_message_batch(QueueUrl=queue_url, Entries=entries)
+
+
 def handle_dispatch_action(event: dict[str, Any]) -> dict[str, Any]:
     """POST /dispatches/action: Advance dispatch stage or run deterministic cost-aware reroute."""
     body = parse_body(event)
@@ -1698,6 +1735,11 @@ def handle_dispatch_action(event: dict[str, Any]) -> dict[str, Any]:
         if current_shelter_obj
         else 55.0
     )
+    origin_fulfilled = bool(
+        current_shelter_obj
+        and (current_shelter_obj.get("status") == "FULFILLED" or old_pre_urgency == 0.0)
+    )
+    origin_status_label = "FULFILLED" if origin_fulfilled else "OPEN"
 
     open_others = [
         s
@@ -1712,7 +1754,7 @@ def handle_dispatch_action(event: dict[str, Any]) -> dict[str, Any]:
             400, {"error": "NO_ALTERNATIVE", "message": "No alternative shelters available."}
         )
 
-    # Select the competing shelter with highest proximity bonus so emergency spike strictly beats oldUrgency
+    # Select competing shelter with highest proximity bonus so spike beats oldUrgency when oldUrgency < 96
     spike_target = max(
         candidates,
         key=lambda c: float(c.get("urgencyBreakdown", {}).get("proximityBonus", 0.0)),
@@ -1720,8 +1762,8 @@ def handle_dispatch_action(event: dict[str, Any]) -> dict[str, Any]:
     new_pre_urgency = float(spike_target.get("urgencyScore", 50.0))
 
     base_cap = max(1, int(spike_target.get("totalCapacity", 18)))
-    spiked_vuln = max(54, int(spike_target.get("vulnerableCount", 25)) + 16)
-    spiked_need = max(base_cap + 5, int(spike_target.get("remainingNeed", 6)) + 8)
+    spiked_vuln = max(62, int(spike_target.get("vulnerableCount", 25)) + 16)
+    spiked_need = max(base_cap + 10, int(spike_target.get("remainingNeed", 6)) + 8)
 
     shelters_table.update_item(
         Key={"shelterId": spike_target["shelterId"]},
@@ -1775,12 +1817,28 @@ def handle_dispatch_action(event: dict[str, Any]) -> dict[str, Any]:
     origin = str(existing.get("originHostel", "MVSR Hostel-B"))
     new_route = f"{origin} -> {new_shelter_name} (RE-ROUTED)"
 
-    decision_explanation = {
-        "reason": (
+    if origin_fulfilled:
+        reason = (
+            f"Original shelter ({previous_shelter_name}) is already fulfilled; "
+            f"routing remaining demand to highest-urgency open shelter {new_shelter_name} "
+            f"({new_post_urgency}/100) after +16 arrivals at {spike_target['name']}."
+        )
+    elif old_pre_urgency >= 96.0 or new_post_urgency <= old_pre_urgency:
+        reason = (
+            f"Load-balancing surge at {spike_target['name']} (+16 vulnerable residents, "
+            f"+8 kit deficit); balancing corridor load to {new_shelter_name} "
+            f"({new_post_urgency}/100, delta {fmt_delta(urgency_delta)})."
+        )
+    else:
+        reason = (
             f"Mid-route arrival surge at {spike_target['name']} (+16 vulnerable residents, "
             f"+8 kit deficit) elevated urgency from {new_pre_urgency} to {new_post_urgency}/100, "
-            f"exceeding {previous_shelter_name} ({old_pre_urgency}/100, delta +{urgency_delta})."
-        ),
+            f"exceeding {previous_shelter_name} ({old_pre_urgency}/100, delta {fmt_delta(urgency_delta)})."
+        )
+
+    decision_explanation = {
+        "reason": reason,
+        "originStatusLabel": origin_status_label,
         "spikedShelterName": spike_target["name"],
         "oldShelterName": previous_shelter_name,
         "newShelterName": new_shelter_name,
@@ -1955,6 +2013,13 @@ def handle_queue_test_dlq() -> dict[str, Any]:
             ),
         },
     )
+
+
+def handle_queue_purge() -> dict[str, Any]:
+    """POST /queue-purge: Drain both main queue and DLQ cleanly."""
+    drain_sqs_queue(SQS_QUEUE_URL)
+    drain_sqs_queue(SQS_DLQ_URL)
+    return handle_queue_health()
 
 
 def handle_get_handoff(event: dict[str, Any]) -> dict[str, Any]:
@@ -2186,11 +2251,13 @@ def clear_table_items(table: Any, pk_name: str) -> None:
 
 
 def handle_reset() -> dict[str, Any]:
-    """POST /reset: Restore 5 Hyderabad shelters (with lat/lng), 3 pledges, 2 dispatches, and clean hash-chain."""
+    """POST /reset: Restore 5 Hyderabad shelters, 3 pledges, 2 dispatches, clean hash-chain, and empty SQS/DLQ."""
     clear_table_items(shelters_table, "shelterId")
     clear_table_items(pledges_table, "pledgeId")
     clear_table_items(dispatches_table, "dispatchId")
     clear_table_items(audit_table, "auditId")
+    drain_sqs_queue(SQS_QUEUE_URL)
+    drain_sqs_queue(SQS_DLQ_URL)
 
     now = datetime.now(IST)
     ts_now = now.isoformat(timespec="milliseconds")
@@ -2598,6 +2665,8 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             return handle_reset()
         if method == "POST" and path.endswith("/queue-test-dlq"):
             return handle_queue_test_dlq()
+        if method == "POST" and path.endswith("/queue-purge"):
+            return handle_queue_purge()
         if method == "POST" and path.endswith("/handoff/confirm"):
             return handle_handoff_confirm(event)
         if method == "GET" and path.endswith("/audit/verify"):
