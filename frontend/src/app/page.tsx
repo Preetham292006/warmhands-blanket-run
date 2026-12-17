@@ -333,7 +333,9 @@ export default function CommandOverviewPage() {
             </p>
             <p className="font-body text-body-sm text-on-surface-muted">
               {weather
-                ? `Feels ${weather.apparentTempC}°C • Min ${weather.minTempC}°C • Wind ${weather.windSpeedKmh} km/h`
+                ? coldSnapActive
+                  ? `Simulated Snap (Live Tonight Low ${weather.tonightMinTempC}°C, Now ${weather.currentTempC}°C)`
+                  : `Tonight Low (Now ${weather.currentTempC}°C • Wind ${weather.windKmh ?? weather.windSpeedKmh} km/h)`
                 : "Fetching Open-Meteo ap-south-1 cache"}
             </p>
           </article>
@@ -390,8 +392,9 @@ export default function CommandOverviewPage() {
                     : "text-on-surface-muted hover:text-on-surface"
                 }`}
               >
-                Live Hyderabad Weather (
-                {weather ? `${weather.temperatureC}°C` : "..."})
+                {weather
+                  ? `Hyderabad Tonight: ${weather.tonightMinTempC}°C low (Now ${weather.currentTempC}°C)`
+                  : "Hyderabad Tonight: ..."}
               </button>
               <button
                 type="button"
@@ -402,7 +405,7 @@ export default function CommandOverviewPage() {
                     : "text-on-surface-muted hover:text-on-surface"
                 }`}
               >
-                Simulate 9°C Cold Snap
+                Simulated Cold Snap: 9°C
               </button>
             </div>
           </div>
@@ -806,7 +809,13 @@ export default function CommandOverviewPage() {
                   );
                   const pct =
                     shelter.totalCapacity > 0
-                      ? Math.round((fulfilled / shelter.totalCapacity) * 100)
+                      ? Math.min(
+                          100,
+                          Math.max(
+                            0,
+                            Math.round((fulfilled / shelter.totalCapacity) * 100)
+                          )
+                        )
                       : 100;
                   const isFulfilled =
                     shelter.status === "FULFILLED" || shelter.remainingNeed <= 0;

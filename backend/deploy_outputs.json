@@ -12,5 +12,11 @@
   "apiId": "aowl5pqomf",
   "apiUrl": "https://aowl5pqomf.execute-api.ap-south-1.amazonaws.com",
   "amplifyAppId": "d3rg44erd9tgz9",
-  "amplifyUrl": "https://main.d3rg44erd9tgz9.amplifyapp.com"
+  "amplifyUrl": "https://main.d3rg44erd9tgz9.amplifyapp.com",
+  "sqsQueueUrl": "https://sqs.ap-south-1.amazonaws.com/677132534042/warmhands-dispatch-queue",
+  "sqsQueueArn": "arn:aws:sqs:ap-south-1:677132534042:warmhands-dispatch-queue",
+  "sqsDlqUrl": "https://sqs.ap-south-1.amazonaws.com/677132534042/warmhands-dispatch-dlq",
+  "sqsDlqArn": "arn:aws:sqs:ap-south-1:677132534042:warmhands-dispatch-dlq",
+  "workerRoleArn": "arn:aws:iam::677132534042:role/WarmHands-Worker-Role",
+  "workerLambdaArn": "arn:aws:lambda:ap-south-1:677132534042:function:warmhands-dispatch-worker"
 }

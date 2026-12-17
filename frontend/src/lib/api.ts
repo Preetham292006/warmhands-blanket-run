@@ -83,6 +83,11 @@ export interface HostelHub {
 export interface WeatherData {
   source: "live" | "cached" | string;
   city: string;
+  currentTempC: number;
+  tonightMinTempC: number;
+  feelsLikeC: number;
+  humidity: number;
+  windKmh: number;
   temperatureC: number;
   apparentTempC: number;
   humidityPct: number;
@@ -111,6 +116,10 @@ export interface DecisionExplanation {
   newShelterName: string;
   oldUrgency: number;
   newUrgency: number;
+  oldShelterPreSpikeUrgency?: number;
+  newShelterPreSpikeUrgency?: number;
+  newShelterPostSpikeUrgency?: number;
+  urgencyDelta?: number;
   detourKm: number;
   etaDeltaMins: number;
   effectiveTempC: number;
@@ -120,6 +129,7 @@ export interface DecisionExplanation {
 export interface DispatchRecord {
   dispatchId?: string;
   auditId?: string;
+  handoffToken?: string;
   seq?: number;
   prevHash?: string;
   eventHash?: string;
@@ -139,6 +149,40 @@ export interface DispatchRecord {
   timestamp: string;
   clockIst: string;
   decisionExplanation?: DecisionExplanation;
+}
+
+export interface QueueHealth {
+  queueName: string;
+  queueUrl: string;
+  dlqName: string;
+  dlqUrl: string;
+  workerFunction: string;
+  messagesVisible: number;
+  messagesInFlight: number;
+  dlqMessages: number;
+  maxReceiveCount: number;
+  visibilityTimeoutSec: number;
+  lastAsyncSnsMessageId: string;
+  lastProcessedAt: string;
+  processedCount: number;
+}
+
+export interface HandoffInfo {
+  dispatchId: string;
+  shelterId: string;
+  shelterName: string;
+  warden: string;
+  originHostel: string;
+  route: string;
+  volunteerName: string;
+  quantity: number;
+  itemSummary: string;
+  status: string;
+  stage: number;
+  deliveryStatus: string;
+  wardenNote: string;
+  wardenConfirmedAt: string;
+  timestamp: string;
 }
 
 export interface DashboardSummary {
@@ -421,6 +465,69 @@ export async function verifyAuditChain(): Promise<AuditVerifyResult> {
     throw new Error(data.message || `Audit verify failed (${res.status})`);
   }
   return data as AuditVerifyResult;
+}
+
+export async function fetchQueueHealth(): Promise<QueueHealth> {
+  const base = assertApiUrl();
+  const res = await fetch(`${base}/queue-health`, { cache: "no-store" });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.message || `Queue health failed (${res.status})`);
+  }
+  return data as QueueHealth;
+}
+
+export async function triggerDlqTest(): Promise<{
+  status: string;
+  testId: string;
+  sqsMessageId: string;
+  message: string;
+}> {
+  const base = assertApiUrl();
+  const res = await fetch(`${base}/queue-test-dlq`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.message || `DLQ test failed (${res.status})`);
+  }
+  return data;
+}
+
+export async function fetchHandoff(
+  dispatchId: string,
+  token: string
+): Promise<{ ok: boolean; httpStatus: number; data?: HandoffInfo; message?: string }> {
+  const base = assertApiUrl();
+  const res = await fetch(
+    `${base}/handoff?id=${encodeURIComponent(dispatchId)}&token=${encodeURIComponent(token)}`,
+    { cache: "no-store" }
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    return { ok: false, httpStatus: res.status, message: data.message || "Handoff lookup failed" };
+  }
+  return { ok: true, httpStatus: res.status, data: data as HandoffInfo };
+}
+
+export async function confirmHandoff(payload: {
+  dispatchId: string;
+  token: string;
+  wardenNote: string;
+  conditionOk: boolean;
+}): Promise<{ ok: boolean; httpStatus: number; message?: string; dispatch?: DispatchRecord }> {
+  const base = assertApiUrl();
+  const res = await fetch(`${base}/handoff/confirm`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    return { ok: false, httpStatus: res.status, message: data.message || "Confirmation failed" };
+  }
+  return { ok: true, httpStatus: res.status, message: data.message, dispatch: data.dispatch };
 }
 
 export async function resetDemoState(): Promise<{

@@ -17,6 +17,7 @@ frontend/.env.local
 
 # Python cache & build artifacts
 __pycache__/
+.pytest_cache/
 *.py[cod]
 *.zip
 *.pem

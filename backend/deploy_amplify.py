@@ -44,6 +44,7 @@ def deploy_amplify() -> str:
         {"source": "/intake", "target": "/intake/index.html", "status": "200"},
         {"source": "/race-lab", "target": "/race-lab/index.html", "status": "200"},
         {"source": "/dispatch", "target": "/dispatch/index.html", "status": "200"},
+        {"source": "/handoff", "target": "/handoff/index.html", "status": "200"},
     ]
 
     apps = amplify.list_apps().get("apps", [])
