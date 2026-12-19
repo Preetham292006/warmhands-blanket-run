@@ -199,7 +199,7 @@ export default function OverviewPage() {
 
       <main className="flex-1">
         {/* CINEMATIC FULL-VIEWPORT DARK EDITORIAL HERO */}
-        <section className="relative overflow-hidden bg-[#0B0A09] text-white border-b border-white/10">
+        <section className="relative overflow-hidden bg-[#0B0A09] text-white border-b border-white/10 min-h-[calc(100svh-58px)] lg:min-h-0 flex flex-col justify-center">
           {/* Static CSS Radial Gradient Fallback beneath WebGL */}
           <div
             aria-hidden="true"
@@ -231,7 +231,7 @@ export default function OverviewPage() {
             className="absolute inset-0 bg-gradient-to-b from-[#0B0A09]/35 via-transparent to-[#0B0A09]/90 pointer-events-none"
           />
 
-          <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 pb-20 lg:pt-20 lg:pb-24">
+          <div className="relative z-10 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-12 lg:pt-20 lg:pb-24">
             {errorMsg && (
               <div className="mb-6 rounded-xl border border-rose-400/30 bg-rose-950/60 px-4 py-3 text-sm text-rose-200">
                 {errorMsg}
@@ -268,7 +268,7 @@ export default function OverviewPage() {
                     duration={0.75}
                     delay={35}
                     textAlign="left"
-                    className="font-display font-extrabold tracking-tight text-white leading-[1.04] text-[2.65rem] sm:text-5xl lg:text-[4.15rem]"
+                    className="font-display font-extrabold tracking-tight text-white leading-[1.08] text-[2.15rem] sm:text-5xl lg:text-[4.15rem]"
                   />
                 </div>
 
@@ -278,11 +278,11 @@ export default function OverviewPage() {
                   claiming the same one.
                 </p>
 
-                <div className="mt-9 flex flex-wrap items-center gap-4">
-                  <Magnet padding={50} magnetStrength={0.38} maxOffset={12}>
+                <div className="mt-7 sm:mt-9 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3 sm:gap-4">
+                  <Magnet padding={50} magnetStrength={0.38} maxOffset={12} wrapperClassName="w-full sm:w-auto">
                     <Link
                       href="/intake"
-                      className="relative inline-flex items-center gap-2 px-6 py-3.5 rounded-full bg-[#C2411F] hover:bg-[#A33417] text-white text-sm font-semibold shadow-lg transition-colors overflow-hidden"
+                      className="relative w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-[#C2411F] hover:bg-[#A33417] text-white text-sm font-semibold shadow-lg transition-colors overflow-hidden"
                     >
                       <BorderBeam
                         duration={5}
@@ -300,7 +300,7 @@ export default function OverviewPage() {
                   <button
                     type="button"
                     onClick={scrollToMap}
-                    className="inline-flex items-center gap-2 px-5 py-3.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/20 backdrop-blur-md text-white text-sm font-semibold transition-colors"
+                    className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/20 backdrop-blur-md text-white text-sm font-semibold transition-colors"
                   >
                     <MapPin className="w-4 h-4 text-[#F59E0B]" />
                     Explore Live Map
@@ -308,7 +308,7 @@ export default function OverviewPage() {
 
                   <Link
                     href="/race-lab"
-                    className="inline-flex items-center gap-1.5 px-2 py-2 text-sm font-medium text-zinc-300 hover:text-white transition-colors"
+                    className="min-h-[44px] inline-flex items-center justify-center sm:justify-start gap-1.5 px-2 py-2 text-sm font-medium text-zinc-300 hover:text-white transition-colors"
                   >
                     See volunteer pickups
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -316,8 +316,67 @@ export default function OverviewPage() {
                 </div>
               </div>
 
-              {/* Right 3 Layered 3D TiltedCard Frosted Stack */}
-              <div className="lg:col-span-5 space-y-4">
+              {/* Mobile Horizontal Snap-Scroll Preview Carousel (<1024px) */}
+              <div className="lg:hidden -mx-4 px-4 flex overflow-x-auto snap-x snap-mandatory gap-3 pb-2">
+                <div className="w-[82vw] max-w-[330px] shrink-0 snap-center rounded-2xl bg-white/[0.08] backdrop-blur-xl border border-white/15 p-4 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-[#D94E28]/25 border border-[#D94E28]/40 text-[#FBBF24] flex items-center justify-center shrink-0">
+                      <ThermometerSnowflake className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs text-zinc-400">Tonight&apos;s Low</div>
+                      <div className="text-sm font-semibold text-white truncate">
+                        {simulatedTempC !== null ? "9°C Cold Snap" : "Hyderabad Live"}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="font-display text-2xl font-bold text-white shrink-0">
+                    {isLoading ? "—" : `${displayTemp}°C`}
+                  </div>
+                </div>
+
+                <div className="w-[82vw] max-w-[330px] shrink-0 snap-center rounded-2xl bg-white/[0.08] backdrop-blur-xl border border-white/15 p-4 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 flex items-center justify-center shrink-0">
+                      <ShieldCheck className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs text-zinc-400">AI Check Passed</div>
+                      <div className="text-sm font-semibold text-white truncate">
+                        {topPledge
+                          ? `${topPledge.quantity}× ${topPledge.itemType}`
+                          : "Jacket Verified"}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-200 text-xs font-semibold shrink-0">
+                    Verified
+                  </span>
+                </div>
+
+                <div className="w-[82vw] max-w-[330px] shrink-0 snap-center rounded-2xl bg-white/[0.08] backdrop-blur-xl border border-white/15 p-4 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/15 text-zinc-100 flex items-center justify-center shrink-0">
+                      <QrCode className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs text-zinc-400">Shelter QR</div>
+                      <div className="text-sm font-semibold text-white truncate">
+                        {latestDelivered?.shelterName || "తెలుగు / EN / हिन्दी"}
+                      </div>
+                    </div>
+                  </div>
+                  <Link
+                    href="/dispatch"
+                    className="text-xs font-semibold text-[#FBBF24] shrink-0"
+                  >
+                    Track →
+                  </Link>
+                </div>
+              </div>
+
+              {/* Right 3 Layered 3D TiltedCard Frosted Stack (Desktop >=1024px) */}
+              <div className="hidden lg:block lg:col-span-5 space-y-4">
                 {/* Card 1 */}
                 <TiltedCard
                   containerWidth="100%"
@@ -748,11 +807,11 @@ export default function OverviewPage() {
             </div>
 
             {/* Tactile sliding pill weather toggle */}
-            <div className="inline-flex flex-wrap items-center p-1 rounded-2xl sm:rounded-full bg-white border border-[#EAE7E1] shadow-sm self-start md:self-auto max-w-full">
+            <div className="grid grid-cols-2 w-full sm:w-auto sm:inline-flex items-center p-1 rounded-2xl sm:rounded-full bg-white border border-[#EAE7E1] shadow-sm self-start md:self-auto">
               <button
                 type="button"
                 onClick={() => setSimulatedTempC(null)}
-                className={`relative px-3 sm:px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium transition-colors ${
+                className={`relative min-h-[44px] px-3 sm:px-3.5 py-1.5 rounded-xl sm:rounded-full text-xs sm:text-sm font-medium transition-colors text-center ${
                   simulatedTempC === null
                     ? "text-slate-900"
                     : "text-slate-500 hover:text-slate-800"
@@ -762,19 +821,24 @@ export default function OverviewPage() {
                   <motion.span
                     layoutId="weather-mode-pill"
                     transition={{ type: "spring", stiffness: 380, damping: 32 }}
-                    className="absolute inset-0 rounded-full bg-slate-100"
+                    className="absolute inset-0 rounded-xl sm:rounded-full bg-slate-100"
                   />
                 )}
                 <span className="relative z-10">
-                  Tonight&apos;s Real Weather (
-                  {Math.round(liveTonightTemp * 10) / 10}°C)
+                  <span className="sm:hidden">
+                    Real ({Math.round(liveTonightTemp * 10) / 10}°C)
+                  </span>
+                  <span className="hidden sm:inline">
+                    Tonight&apos;s Real Weather (
+                    {Math.round(liveTonightTemp * 10) / 10}°C)
+                  </span>
                 </span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setSimulatedTempC(9)}
-                className={`relative px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium transition-colors flex items-center gap-1.5 ${
+                className={`relative min-h-[44px] px-3 sm:px-3.5 py-1.5 rounded-xl sm:rounded-full text-xs sm:text-sm font-medium transition-colors flex items-center justify-center gap-1.5 ${
                   simulatedTempC === 9
                     ? "text-white"
                     : "text-slate-600 hover:text-slate-900"
@@ -784,20 +848,23 @@ export default function OverviewPage() {
                   <motion.span
                     layoutId="weather-mode-pill"
                     transition={{ type: "spring", stiffness: 380, damping: 32 }}
-                    className="absolute inset-0 rounded-full bg-[#C2411F]"
+                    className="absolute inset-0 rounded-xl sm:rounded-full bg-[#C2411F]"
                   />
                 )}
                 <span className="relative z-10 flex items-center gap-1">
-                  <Flame className="w-3.5 h-3.5" />
-                  Pretend It&apos;s 9°C Tonight
+                  <Flame className="w-3.5 h-3.5 shrink-0" />
+                  <span className="sm:hidden">9°C Cold Snap</span>
+                  <span className="hidden sm:inline">
+                    Pretend It&apos;s 9°C Tonight
+                  </span>
                 </span>
               </button>
             </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Left Scrollable Shelter Cards */}
-            <div className="lg:col-span-5 space-y-3 lg:max-h-[490px] lg:overflow-y-auto lg:pr-1">
+            {/* Left Scrollable Shelter Cards (Order 2 on mobile so Map appears first) */}
+            <div className="order-2 lg:order-1 lg:col-span-5 space-y-3 lg:max-h-[490px] lg:overflow-y-auto lg:pr-1">
               {isLoading && shelters.length === 0 ? (
                 <div className="rounded-2xl bg-white border border-[#EAE7E1] p-6 text-sm text-slate-500">
                   Loading live shelters from Hyderabad...
@@ -889,7 +956,7 @@ export default function OverviewPage() {
                           </div>
                         </div>
 
-                        <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
+                        <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                           <span className="text-slate-500">
                             {shelter.vulnerableCount} residents &middot; Urgency{" "}
                             <strong className="text-slate-800">
@@ -901,9 +968,9 @@ export default function OverviewPage() {
                               shelter.shelterId
                             )}`}
                             onClick={(e) => e.stopPropagation()}
-                            className="font-semibold text-[#C2411F] hover:text-[#A33417] inline-flex items-center gap-1"
+                            className="min-h-[44px] sm:min-h-0 px-3 sm:px-0 rounded-xl sm:rounded-none bg-[#FFF2EE] sm:bg-transparent font-semibold text-[#C2411F] hover:text-[#A33417] inline-flex items-center justify-center sm:justify-start gap-1"
                           >
-                            Claim pickup
+                            Pick up
                             <ArrowRight className="w-3.5 h-3.5" />
                           </Link>
                         </div>
@@ -914,8 +981,8 @@ export default function OverviewPage() {
               )}
             </div>
 
-            {/* Right Leaflet Map */}
-            <div className="lg:col-span-7">
+            {/* Right Leaflet Map (Order 1 on mobile) */}
+            <div className="order-1 lg:order-2 lg:col-span-7">
               <div className="rounded-2xl shadow-card overflow-hidden border border-[#EAE7E1] bg-white">
                 <HyderabadCommandMap
                   shelters={shelters}

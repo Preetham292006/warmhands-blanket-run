@@ -60,6 +60,7 @@ const HOSTEL_POINTS = [
 export default function DonateIntakePage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const sparkRef = useRef<ClickSparkHandle | null>(null);
+  const resultRef = useRef<HTMLDivElement | null>(null);
 
   const [donorName, setDonorName] = useState("Ananya Sharma");
   const [hostelZone, setHostelZone] = useState(HOSTEL_POINTS[0]);
@@ -131,6 +132,16 @@ export default function DonateIntakePage() {
       if (res.ok && res.pledge) {
         setTimeout(() => sparkRef.current?.spark(), 120);
       }
+      if (window.innerWidth < 1024) {
+        setTimeout(
+          () =>
+            resultRef.current?.scrollIntoView({
+              behavior: "smooth",
+              block: "nearest",
+            }),
+          140
+        );
+      }
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : "Failed to verify donation"
@@ -156,6 +167,16 @@ export default function DonateIntakePage() {
         testInvalidItem: true,
       });
       setResult(res);
+      if (window.innerWidth < 1024) {
+        setTimeout(
+          () =>
+            resultRef.current?.scrollIntoView({
+              behavior: "smooth",
+              block: "nearest",
+            }),
+          140
+        );
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Sample test failed");
     } finally {
@@ -218,7 +239,7 @@ export default function DonateIntakePage() {
           aria-hidden="true"
           className="absolute inset-0 bg-[radial-gradient(ellipse_60%_80%_at_50%_0%,rgba(217,78,40,0.22),transparent_70%)]"
         />
-        <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12 text-center">
+        <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-12 text-center">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.06] border border-white/15 text-xs font-medium text-zinc-300 mb-3">
             <Sparkles className="w-3.5 h-3.5 text-[#F59E0B]" />
             AI Coat &amp; Blanket Check Studio
@@ -292,17 +313,17 @@ export default function DonateIntakePage() {
                         fileInputRef.current?.click();
                       }
                     }}
-                    className={`rounded-2xl border-2 border-dashed p-8 text-center cursor-pointer transition-all ${
+                    className={`min-h-[210px] flex flex-col justify-center rounded-2xl border-2 border-dashed p-5 sm:p-8 text-center cursor-pointer transition-all ${
                       isDragging
                         ? "border-[#D94E28] bg-[#FFF2EE]"
                         : "border-slate-200 hover:border-[#D94E28]/60 hover:bg-[#FAF9F7]"
                     }`}
                   >
-                    <div className="mx-auto w-12 h-12 rounded-2xl bg-[#FFF2EE] text-[#D94E28] flex items-center justify-center mb-3">
+                    <div className="mx-auto w-12 h-12 rounded-2xl bg-[#FFF2EE] text-[#C2411F] flex items-center justify-center mb-3">
                       <ImagePlus className="w-6 h-6" />
                     </div>
                     <div className="text-sm font-semibold text-slate-900">
-                      Drop a jacket or blanket photo here
+                      Tap to take a photo or choose from gallery
                     </div>
                     <div className="mt-1 text-xs text-slate-500">
                       or click to browse JPEG / PNG &middot; Optional for
@@ -403,7 +424,7 @@ export default function DonateIntakePage() {
                     type="button"
                     disabled={isSubmitting}
                     onClick={handleTestInvalidItem}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium text-slate-600 hover:text-[#D94E28] hover:bg-[#FFF2EE] transition-colors disabled:opacity-50"
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium text-slate-600 hover:text-[#C2411F] hover:bg-[#FFF2EE] transition-colors disabled:opacity-50"
                   >
                     <Coffee className="w-3.5 h-3.5" />
                     Try sample coffee cup (see fake item get blocked)
@@ -517,7 +538,7 @@ export default function DonateIntakePage() {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="relative w-full inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-[#C2411F] hover:bg-[#A33417] disabled:opacity-60 text-white text-sm font-semibold shadow-sm transition-colors overflow-hidden"
+                  className="relative w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-[#C2411F] hover:bg-[#A33417] disabled:opacity-60 text-white text-sm font-semibold shadow-sm transition-colors overflow-hidden"
                 >
                   <BorderBeam
                     duration={6}
@@ -544,7 +565,7 @@ export default function DonateIntakePage() {
           </div>
 
           {/* RIGHT COLUMN: Friendly Result Card with ClickSpark celebration */}
-          <div className="lg:col-span-6">
+          <div ref={resultRef} className="lg:col-span-6">
             <ClickSpark
               ref={sparkRef}
               sparkColor={["#10B981", "#F59E0B", "#D94E28"]}

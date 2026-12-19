@@ -492,7 +492,8 @@ const Grainient = ({
       const s = settingsRef.current;
       view.width = Math.max(1, container.clientWidth);
       view.height = Math.max(1, container.clientHeight);
-      view.ratio = Math.min(s.dpr || window.devicePixelRatio || 1, 2);
+      const maxRatio = window.innerWidth < 768 ? 1.25 : 1.5;
+      view.ratio = Math.min(s.dpr || window.devicePixelRatio || 1, maxRatio);
       const pixelWidth = Math.max(1, Math.round(view.width * view.ratio));
       if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
       const pixelHeight = Math.max(1, Math.round(view.height * view.ratio));

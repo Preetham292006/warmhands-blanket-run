@@ -8,13 +8,20 @@
     --font-devanagari: "Noto Sans Devanagari";
   }
 
-  html {
-    scroll-behavior: smooth;
-  }
-
+  html,
   body {
+    overflow-x: clip;
+    scroll-behavior: smooth;
     background-color: #FAF9F7;
     color: #0F172A;
+  }
+
+  @media (max-width: 767px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
   }
 }
 
@@ -52,20 +59,27 @@
   border: 1px solid #EAE7E1 !important;
 }
 
+@property --warmhands-beam-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
 @keyframes warmhands-border-beam-spin {
   0% {
-    transform: rotate(0deg);
+    --warmhands-beam-angle: 0deg;
   }
   100% {
-    transform: rotate(360deg);
+    --warmhands-beam-angle: 360deg;
   }
 }
 
 .warmhands-border-beam {
   position: absolute;
-  inset: -120%;
+  inset: 0;
+  border-radius: inherit;
   background: conic-gradient(
-    from 0deg,
+    from var(--warmhands-beam-angle, 0deg),
     transparent 0deg 260deg,
     var(--beam-from, #D94E28) 310deg,
     var(--beam-to, #F59E0B) 345deg,

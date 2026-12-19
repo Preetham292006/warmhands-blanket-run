@@ -45,10 +45,10 @@ import {
 const PUBLIC_ORIGIN = "https://main.d3rg44erd9tgz9.amplifyapp.com";
 
 const STAGES = [
-  { step: 1, label: "Packed", icon: PackageCheck },
-  { step: 2, label: "Claimed", icon: ShieldCheck },
-  { step: 3, label: "On the Way", icon: Truck },
-  { step: 4, label: "Delivered", icon: CheckCircle2 },
+  { step: 1, label: "Packed", shortLabel: "Packed", icon: PackageCheck },
+  { step: 2, label: "Claimed", shortLabel: "Claimed", icon: ShieldCheck },
+  { step: 3, label: "On the Way", shortLabel: "Transit", icon: Truck },
+  { step: 4, label: "Delivered", shortLabel: "Done", icon: CheckCircle2 },
 ];
 
 const FINOPS_ROWS = [
@@ -342,10 +342,10 @@ export default function TrackDeliveryPage() {
           </div>
 
           {dispatches.length > 0 && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 w-full md:w-auto">
               <label
                 htmlFor="dispatch-select"
-                className="text-xs font-medium text-slate-500"
+                className="text-xs font-medium text-slate-500 shrink-0"
               >
                 Active delivery
               </label>
@@ -356,7 +356,7 @@ export default function TrackDeliveryPage() {
                   setSelectedDispatchId(e.target.value);
                   setLastRedirect(null);
                 }}
-                className="rounded-full border border-[#EAE7E1] bg-white px-4 py-2 text-xs sm:text-sm font-medium text-slate-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-[#D94E28]/25"
+                className="w-full md:w-auto min-h-[44px] rounded-2xl sm:rounded-full border border-[#EAE7E1] bg-white px-4 py-2 text-sm font-medium text-slate-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-[#C2411F]/25"
               >
                 {dispatches.map((d) => (
                   <option key={d.dispatchId} value={d.dispatchId}>
@@ -519,11 +519,12 @@ export default function TrackDeliveryPage() {
                             <Icon className="w-4 h-4" />
                           </div>
                           <span
-                            className={`mt-2 text-xs font-semibold ${
+                            className={`mt-2 text-[11px] sm:text-xs font-semibold ${
                               done ? "text-slate-900" : "text-slate-400"
                             }`}
                           >
-                            {s.label}
+                            <span className="sm:hidden">{s.shortLabel}</span>
+                            <span className="hidden sm:inline">{s.label}</span>
                           </span>
                         </div>
                       );
@@ -534,12 +535,12 @@ export default function TrackDeliveryPage() {
 
               {/* Primary Actions */}
               <div className="pt-2 space-y-3">
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
                   <button
                     type="button"
                     disabled={isDelivered || isActing !== null}
                     onClick={() => handleAction("ADVANCE_STAGE")}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold transition-colors"
+                    className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold transition-colors"
                   >
                     {isActing === "advance" ? (
                       <>
@@ -563,7 +564,7 @@ export default function TrackDeliveryPage() {
                     type="button"
                     disabled={isDelivered || isActing !== null}
                     onClick={() => handleAction("REROUTE")}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#FFF2EE] hover:bg-[#FCE2D9] border border-[#F7CFC1] disabled:opacity-50 text-[#B83E1D] text-xs sm:text-sm font-semibold transition-colors"
+                    className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#FFF2EE] hover:bg-[#FCE2D9] border border-[#F7CFC1] disabled:opacity-50 text-[#B83E1D] text-xs sm:text-sm font-semibold transition-colors"
                   >
                     {isActing === "reroute" ? (
                       <>
@@ -631,43 +632,73 @@ export default function TrackDeliveryPage() {
                   </p>
 
                   {activeExplanation.candidatesRanked?.length > 0 && (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs">
-                        <thead>
-                          <tr className="border-b border-[#EAE7E1] text-slate-500">
-                            <th className="py-1.5 pr-3 font-medium">
-                              Candidate Shelter
-                            </th>
-                            <th className="py-1.5 px-2 font-medium">Urgency</th>
-                            <th className="py-1.5 px-2 font-medium">Need</th>
-                            <th className="py-1.5 pl-2 font-medium">Detour</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {activeExplanation.candidatesRanked
-                            .slice(0, 4)
-                            .map((cand) => (
-                              <tr
-                                key={cand.shelterId}
-                                className="border-b border-[#EAE7E1]/60 last:border-0"
-                              >
-                                <td className="py-1.5 pr-3 font-medium text-slate-800">
+                    <>
+                      <div className="hidden md:block overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-[#EAE7E1] text-slate-500">
+                              <th className="py-1.5 pr-3 font-medium">
+                                Candidate Shelter
+                              </th>
+                              <th className="py-1.5 px-2 font-medium">
+                                Urgency
+                              </th>
+                              <th className="py-1.5 px-2 font-medium">Need</th>
+                              <th className="py-1.5 pl-2 font-medium">
+                                Detour
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {activeExplanation.candidatesRanked
+                              .slice(0, 4)
+                              .map((cand) => (
+                                <tr
+                                  key={cand.shelterId}
+                                  className="border-b border-[#EAE7E1]/60 last:border-0"
+                                >
+                                  <td className="py-1.5 pr-3 font-medium text-slate-800">
+                                    {cand.name}
+                                  </td>
+                                  <td className="py-1.5 px-2 text-slate-700">
+                                    {cand.urgencyScore}/100
+                                  </td>
+                                  <td className="py-1.5 px-2 text-slate-600">
+                                    {cand.remainingNeed} warm items
+                                  </td>
+                                  <td className="py-1.5 pl-2 text-slate-600">
+                                    {formatSigned(cand.detourKm)} km
+                                  </td>
+                                </tr>
+                              ))}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div className="md:hidden space-y-2">
+                        {activeExplanation.candidatesRanked
+                          .slice(0, 4)
+                          .map((cand) => (
+                            <div
+                              key={cand.shelterId}
+                              className="rounded-xl bg-white border border-[#EAE7E1] p-3 flex items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-semibold text-slate-900 truncate">
                                   {cand.name}
-                                </td>
-                                <td className="py-1.5 px-2 text-slate-700">
-                                  {cand.urgencyScore}/100
-                                </td>
-                                <td className="py-1.5 px-2 text-slate-600">
-                                  {cand.remainingNeed} warm items
-                                </td>
-                                <td className="py-1.5 pl-2 text-slate-600">
-                                  {formatSigned(cand.detourKm)} km
-                                </td>
-                              </tr>
-                            ))}
-                        </tbody>
-                      </table>
-                    </div>
+                                </div>
+                                <div className="text-slate-500 mt-0.5">
+                                  {cand.remainingNeed} warm items &middot;{" "}
+                                  {formatSigned(cand.detourKm)} km detour
+                                </div>
+                              </div>
+                              <span className="font-bold text-slate-800 shrink-0">
+                                {cand.urgencyScore}/100
+                              </span>
+                            </div>
+                          ))}
+                      </div>
+                    </>
                   )}
                 </motion.div>
               )}
@@ -724,19 +755,19 @@ export default function TrackDeliveryPage() {
                   <div className="relative z-10 p-3.5 rounded-2xl bg-white border border-[#EAE7E1] shadow-sm">
                     <QRCodeSVG
                       value={qrFullUrl}
-                      size={168}
+                      size={184}
                       bgColor="#FFFFFF"
                       fgColor="#0F172A"
                       level="M"
                     />
                   </div>
 
-                  <div className="relative z-10 flex flex-col items-center gap-2">
+                  <div className="relative z-10 flex flex-col items-center gap-2 w-full">
                     <Link
                       href={qrPath}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-[#EAE7E1] bg-[#FAF9F7] hover:bg-slate-100 text-xs font-semibold text-slate-800 transition-colors"
+                      className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-1.5 px-5 py-2 rounded-full border border-[#EAE7E1] bg-[#FAF9F7] hover:bg-slate-100 text-xs font-semibold text-slate-800 transition-colors"
                     >
                       Open Mobile View
                       <ExternalLink className="w-3.5 h-3.5" />
@@ -766,19 +797,26 @@ export default function TrackDeliveryPage() {
               </p>
             </div>
 
-            {/* 3-Tab Segmented Switcher */}
-            <div className="inline-flex items-center p-1 rounded-full bg-white border border-[#EAE7E1] shadow-sm self-start overflow-x-auto max-w-full">
+            {/* 3-Tab Segmented Switcher: Equal 3-col on mobile, inline pill on desktop */}
+            <div className="grid grid-cols-3 w-full md:w-auto md:inline-flex items-center p-1 rounded-2xl md:rounded-full bg-white border border-[#EAE7E1] shadow-sm self-start">
               {(
                 [
-                  { id: "history", label: "Delivery History", icon: History },
+                  {
+                    id: "history",
+                    label: "Delivery History",
+                    shortLabel: "History",
+                    icon: History,
+                  },
                   {
                     id: "alerts",
                     label: "Background Alerts (Safety Net)",
+                    shortLabel: "Alerts",
                     icon: AlertTriangle,
                   },
                   {
                     id: "cost",
                     label: "Running Cost Estimate",
+                    shortLabel: "Cost",
                     icon: Wallet,
                   },
                 ] as const
@@ -790,7 +828,7 @@ export default function TrackDeliveryPage() {
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveTab(tab.id)}
-                    className={`relative px-3.5 py-2 rounded-full text-xs font-semibold transition-colors flex items-center gap-1.5 shrink-0 ${
+                    className={`relative min-h-[44px] px-2 sm:px-3.5 py-2 rounded-xl md:rounded-full text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
                       active
                         ? "text-slate-900"
                         : "text-slate-500 hover:text-slate-800"
@@ -804,11 +842,14 @@ export default function TrackDeliveryPage() {
                           stiffness: 380,
                           damping: 32,
                         }}
-                        className="absolute inset-0 rounded-full bg-[#FAF9F7] border border-[#EAE7E1]"
+                        className="absolute inset-0 rounded-xl md:rounded-full bg-[#FAF9F7] border border-[#EAE7E1]"
                       />
                     )}
                     <Icon className="w-3.5 h-3.5 relative z-10 shrink-0" />
-                    <span className="relative z-10 whitespace-nowrap">
+                    <span className="relative z-10 whitespace-nowrap md:hidden">
+                      {tab.shortLabel}
+                    </span>
+                    <span className="relative z-10 whitespace-nowrap hidden md:inline">
                       {tab.label}
                     </span>
                   </button>
@@ -1051,7 +1092,7 @@ export default function TrackDeliveryPage() {
               </div>
 
               {queueHealth?.lastAsyncSnsMessageId && (
-                <div className="font-mono text-[11px] text-slate-500">
+                <div className="font-mono text-[11px] text-slate-500 break-all">
                   Last SNS MessageId: {queueHealth.lastAsyncSnsMessageId}{" "}
                   &middot; Worker: {queueHealth.workerFunction}
                 </div>
@@ -1061,7 +1102,7 @@ export default function TrackDeliveryPage() {
 
           {/* TAB 3: Running Cost Estimate */}
           {activeTab === "cost" && (
-            <div className="rounded-2xl bg-white border border-[#EAE7E1] p-6 shadow-card space-y-4">
+            <div className="rounded-2xl bg-white border border-[#EAE7E1] p-5 sm:p-6 shadow-card space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="font-display text-base font-bold text-slate-900">
@@ -1077,7 +1118,7 @@ export default function TrackDeliveryPage() {
                 </span>
               </div>
 
-              <div className="overflow-x-auto">
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-xs sm:text-sm">
                   <thead>
                     <tr className="border-b border-[#EAE7E1] text-slate-500">
@@ -1110,6 +1151,28 @@ export default function TrackDeliveryPage() {
                     ))}
                   </tbody>
                 </table>
+              </div>
+
+              <div className="md:hidden space-y-2.5">
+                {FINOPS_ROWS.map((r) => (
+                  <div
+                    key={r.service}
+                    className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] p-3.5 space-y-1.5"
+                  >
+                    <div className="text-sm font-semibold text-slate-900">
+                      {r.service}
+                    </div>
+                    <div className="text-xs text-slate-500">{r.usage}</div>
+                    <div className="flex items-center justify-between pt-1 text-xs">
+                      <span className="font-semibold text-emerald-700">
+                        Free Tier: {r.freeTier}
+                      </span>
+                      <span className="text-slate-700">
+                        Post-Free: {r.postFree}
+                      </span>
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           )}

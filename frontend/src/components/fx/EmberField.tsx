@@ -30,7 +30,8 @@ export function EmberField({ className = "" }: { className?: string }) {
     let height = 0;
     let visible = true;
 
-    const embers: Ember[] = Array.from({ length: 24 }, () => ({
+    const isMobileViewport = window.innerWidth < 768;
+    const embers: Ember[] = Array.from({ length: isMobileViewport ? 10 : 24 }, () => ({
       x: Math.random(),
       y: Math.random(),
       r: 1 + Math.random() * 1.8,
@@ -43,7 +44,7 @@ export function EmberField({ className = "" }: { className?: string }) {
     const resize = () => {
       const parent = canvas.parentElement;
       if (!parent) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       width = parent.clientWidth;
       height = parent.clientHeight;
       canvas.width = Math.max(1, Math.floor(width * dpr));

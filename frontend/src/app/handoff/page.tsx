@@ -218,7 +218,7 @@ function HandoffContent() {
                   key={opt.id}
                   type="button"
                   onClick={() => setLang(opt.id)}
-                  className={`relative px-3 py-1 rounded-full text-xs font-semibold transition-colors ${
+                  className={`relative min-h-[40px] sm:min-h-[36px] px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
                     active ? "text-white" : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
@@ -407,7 +407,7 @@ function HandoffContent() {
                         value={wardenNote}
                         onChange={(e) => setWardenNote(e.target.value)}
                         placeholder={t.notePlaceholder}
-                        className="w-full rounded-xl border border-[#EAE7E1] bg-white px-4 py-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
+                        className="w-full rounded-xl border border-[#EAE7E1] bg-white px-4 py-3 text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
                       />
                     </div>
 
@@ -415,7 +415,7 @@ function HandoffContent() {
                       type="button"
                       disabled={confirming}
                       onClick={handleConfirm}
-                      className="w-full inline-flex items-center justify-center gap-2 px-6 py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-base font-bold shadow-sm transition-colors"
+                      className="w-full min-h-[52px] inline-flex items-center justify-center gap-2 px-6 py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-base font-bold shadow-sm transition-colors"
                     >
                       {confirming ? (
                         <>
@@ -435,7 +435,7 @@ function HandoffContent() {
                 <div className="pt-2 text-center">
                   <Link
                     href="/dispatch"
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900"
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-3 text-xs font-semibold text-slate-500 hover:text-slate-900"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
                     {t.backLink}

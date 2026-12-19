@@ -425,13 +425,13 @@ export default function VolunteerPickupsPage() {
                     </div>
                   </div>
 
-                  <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
+                  <div className="mt-5 pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <span className="text-xs text-slate-500">
                       {shelter.vulnerableCount} residents
                     </span>
 
                     {isCovered ? (
-                      <span className="inline-flex items-center gap-1 px-3.5 py-2 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold">
+                      <span className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1 px-3.5 py-2 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold">
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         Covered
                       </span>
@@ -440,7 +440,7 @@ export default function VolunteerPickupsPage() {
                         type="button"
                         disabled={claimingId === shelter.shelterId}
                         onClick={() => handleSingleClaim(shelter)}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#C2411F] hover:bg-[#A33417] disabled:opacity-60 text-white text-xs font-semibold transition-colors"
+                        className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#C2411F] hover:bg-[#A33417] disabled:opacity-60 text-white text-xs font-semibold transition-colors"
                       >
                         {claimingId === shelter.shelterId ? (
                           <>
@@ -487,12 +487,12 @@ export default function VolunteerPickupsPage() {
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3">
               <select
                 value={targetShelter?.shelterId || ""}
                 onChange={(e) => setSelectedShelterId(e.target.value)}
                 aria-label="Target shelter for race simulation"
-                className="rounded-full border border-white/15 bg-white/[0.07] px-4 py-2.5 text-xs sm:text-sm font-medium text-white focus:outline-none focus:ring-2 focus:ring-[#D94E28]"
+                className="w-full sm:w-auto min-h-[44px] rounded-full border border-white/15 bg-white/[0.07] px-4 py-2.5 text-sm font-medium text-white focus:outline-none focus:ring-2 focus:ring-[#C2411F]"
               >
                 {shelters.map((s) => (
                   <option
@@ -513,12 +513,12 @@ export default function VolunteerPickupsPage() {
                   targetShelter.remainingNeed <= 0
                 }
                 onClick={handleTwoPersonRace}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border border-white/15 bg-white/[0.06] hover:bg-white/10 disabled:opacity-45 text-xs sm:text-sm font-semibold text-white transition-colors"
+                className="order-2 sm:order-1 w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full border border-white/15 bg-white/[0.06] hover:bg-white/10 disabled:opacity-45 text-xs sm:text-sm font-semibold text-white transition-colors"
               >
                 Try 2 People at Once
               </button>
 
-              <Magnet padding={40} magnetStrength={0.35} maxOffset={10}>
+              <Magnet padding={40} magnetStrength={0.35} maxOffset={10} wrapperClassName="order-1 sm:order-2 w-full sm:w-auto">
                 <button
                   type="button"
                   disabled={
@@ -527,7 +527,7 @@ export default function VolunteerPickupsPage() {
                     targetShelter.remainingNeed <= 0
                   }
                   onClick={handleTwentyFiveThreadTest}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#D94E28] hover:bg-[#B83E1D] disabled:opacity-45 text-white text-xs sm:text-sm font-semibold shadow-lg transition-colors"
+                  className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-full bg-[#C2411F] hover:bg-[#A33417] disabled:opacity-45 text-white text-xs sm:text-sm font-semibold shadow-lg transition-colors"
                 >
                   {isTesting ? (
                     <>

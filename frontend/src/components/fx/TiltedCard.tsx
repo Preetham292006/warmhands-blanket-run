@@ -222,7 +222,8 @@ const TiltedCard = ({
     if (!figure || !body) return;
 
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const coarse = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+    const finePointer = window.matchMedia?.('(hover: hover) and (pointer: fine)').matches ?? false;
+    const coarse = !finePointer;
     const state = {
       rx: 0,
       vrx: 0,
@@ -271,10 +272,10 @@ const TiltedCard = ({
       time += dt;
       let busy = false;
 
-      const amplitude = s.amplitude * (reduced ? 0.3 : 1);
-      const hovering = pointer.inside && pointer.mouse;
-      const touching = press.active && !pointer.mouse;
-      const following = hovering || touching || (s.trackWindow && pointer.seen && !coarse);
+      const amplitude = coarse ? 0 : s.amplitude * (reduced ? 0.3 : 1);
+      const hovering = !coarse && pointer.inside && pointer.mouse;
+      const touching = false;
+      const following = hovering || (s.trackWindow && pointer.seen && !coarse);
       let inputX = 0;
       let inputY = 0;
       if (following) {
@@ -286,7 +287,7 @@ const TiltedCard = ({
         tilt.baseGamma += (tilt.gamma - tilt.baseGamma) * (1 - Math.exp(-dt / 4));
         tilt.baseBeta += (tilt.beta - tilt.baseBeta) * (1 - Math.exp(-dt / 4));
         busy = true;
-      } else if (s.floating && !reduced && visible) {
+      } else if (s.floating && !reduced && !coarse && visible) {
         inputX = 0.32 * Math.sin(time * 0.62) + 0.12 * Math.sin(time * 1.31 + 0.7);
         inputY = 0.26 * Math.sin(time * 0.83 + 1.9) + 0.1 * Math.sin(time * 1.57);
         busy = true;

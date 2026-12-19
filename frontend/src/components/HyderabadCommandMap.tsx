@@ -198,7 +198,7 @@ export default function HyderabadCommandMap({
   return (
     <div
       ref={containerRef}
-      className="warmhands-light-map w-full h-[420px] lg:h-[480px] rounded-2xl border border-outline overflow-hidden z-10 shadow-card"
+      className="warmhands-light-map w-full h-[340px] lg:h-[490px] rounded-2xl border border-outline overflow-hidden z-10 shadow-card"
       aria-label="Hyderabad winter logistics geospatial map"
     />
   );

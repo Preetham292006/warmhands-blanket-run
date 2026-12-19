@@ -29,7 +29,7 @@ export function SiteFooter({ onReset, isResetting = false }: SiteFooterProps) {
               type="button"
               onClick={onReset}
               disabled={isResetting}
-              className="inline-flex items-center gap-1.5 text-on-surface-secondary hover:text-on-surface font-medium transition-colors disabled:opacity-50"
+              className="min-h-[44px] px-2 inline-flex items-center gap-1.5 text-on-surface-secondary hover:text-on-surface font-medium transition-colors disabled:opacity-50"
             >
               <RotateCcw
                 className={`w-3.5 h-3.5 ${isResetting ? "animate-spin" : ""}`}
@@ -42,7 +42,7 @@ export function SiteFooter({ onReset, isResetting = false }: SiteFooterProps) {
             href="https://github.com/Preetham292006/warmhands-blanket-run"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-on-surface-secondary hover:text-on-surface font-medium transition-colors"
+            className="min-h-[44px] px-2 inline-flex items-center text-on-surface-secondary hover:text-on-surface font-medium transition-colors"
           >
             GitHub
           </a>
