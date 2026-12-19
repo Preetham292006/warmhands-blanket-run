@@ -297,6 +297,14 @@ export default function OverviewPage() {
                     </Link>
                   </Magnet>
 
+                  <Link
+                    href="/outreach"
+                    className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 backdrop-blur-md text-amber-200 text-sm font-semibold transition-colors"
+                  >
+                    <Flame className="w-4 h-4 text-[#F59E0B]" />
+                    Spot Someone in the Cold
+                  </Link>
+
                   <button
                     type="button"
                     onClick={scrollToMap}
@@ -305,14 +313,6 @@ export default function OverviewPage() {
                     <MapPin className="w-4 h-4 text-[#F59E0B]" />
                     Explore Live Map
                   </button>
-
-                  <Link
-                    href="/race-lab"
-                    className="min-h-[44px] inline-flex items-center justify-center sm:justify-start gap-1.5 px-2 py-2 text-sm font-medium text-zinc-300 hover:text-white transition-colors"
-                  >
-                    See volunteer pickups
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </Link>
                 </div>
               </div>
 
@@ -988,14 +988,15 @@ export default function OverviewPage() {
                   shelters={shelters}
                   hostelHubs={dashboard?.hostelHubs ?? []}
                   dispatches={dispatches}
+                  outreach={dashboard?.outreach ?? []}
                   selectedShelterId={selectedShelterId}
                   onSelectShelter={(id) => setSelectedShelterId(id)}
                 />
               </div>
               <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 px-1">
                 <span>
-                  Map: OpenStreetMap &middot; Weather: Open-Meteo &middot;
-                  Circles show tonight&apos;s blanket &amp; jacket shortage
+                  Map: OpenStreetMap &middot; Weather: Open-Meteo &middot; Amber
+                  dots: live street sightings
                 </span>
                 {simulatedTempC !== null && (
                   <span className="font-medium text-[#D94E28]">

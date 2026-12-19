@@ -13,6 +13,8 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import ClickSpark, { type ClickSparkHandle } from "@/components/fx/ClickSpark";
+import { VoiceBriefButton } from "@/components/VoiceBriefButton";
+import { TranslateNoteBar } from "@/components/TranslateNoteBar";
 import { confirmHandoff, fetchHandoff, HandoffInfo } from "@/lib/api";
 
 type Lang = "en" | "te" | "hi";
@@ -392,6 +394,22 @@ function HandoffContent() {
                         {justConfirmed ? "DELIVERED" : handoff.status}
                       </span>
                     </div>
+                  </div>
+                )}
+
+                {/* Warden Audio Brief + Live Amazon Translate Instructions */}
+                {handoff && (
+                  <div className="space-y-3">
+                    <VoiceBriefButton
+                      compact
+                      textEn={`Delivery confirmation for ${handoff.shelterName}. ${handoff.quantity} blankets and jackets carried by ${handoff.volunteerName}. Check the items and tap Confirm Delivery.`}
+                    />
+                    <TranslateNoteBar
+                      sourceText={
+                        handoff.wardenNote ||
+                        `Check that all ${handoff.quantity} blankets & jackets are clean and dry, then tap Confirm Delivery.`
+                      }
+                    />
                   </div>
                 )}
 

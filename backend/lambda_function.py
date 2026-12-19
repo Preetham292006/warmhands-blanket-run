@@ -37,6 +37,7 @@ SQS_QUEUE_URL = os.environ.get("SQS_QUEUE_URL", "")
 SQS_DLQ_URL = os.environ.get("SQS_DLQ_URL", "")
 WORKER_LAMBDA_NAME = os.environ.get("WORKER_LAMBDA_NAME", "warmhands-dispatch-worker")
 HANDOFF_SECRET = os.environ.get("HANDOFF_SECRET", "warmhands-dev-fallback-secret")
+TELEGRAM_CONFIGURED = os.environ.get("TELEGRAM_CONFIGURED", "false").lower() == "true"
 
 IST = timezone(timedelta(hours=5, minutes=30))
 GENESIS_HASH = "0" * 64
@@ -63,6 +64,9 @@ audit_table = dynamodb.Table(AUDIT_TABLE)
 rekognition_client = boto3.client("rekognition", region_name=REGION)
 sns_client = boto3.client("sns", region_name=REGION)
 sqs_client = boto3.client("sqs", region_name=REGION)
+polly_client = boto3.client("polly", region_name=REGION)
+translate_client = boto3.client("translate", region_name=REGION)
+_TRANSLATE_CACHE: dict[str, dict[str, Any]] = {}
 
 HOSTEL_HUBS: dict[str, dict[str, Any]] = {
     "MVSR Hostel-B": {
@@ -837,6 +841,32 @@ def execute_hash_chained_transaction(
     raise RuntimeError("Exceeded max retries for ledger head contention.")
 
 
+def build_weather_advisory(
+    weather: dict[str, Any], item_category: str, condition_notes: str
+) -> dict[str, Any]:
+    """Generate practical anti-thin-shawl weather advisory using tonight's Hyderabad low."""
+    tonight_temp = float(weather.get("tonightMinTempC", 18.0))
+    combined = f"{item_category} {condition_notes}".lower()
+    thin_terms = {"shawl", "cotton", "shirt", "t-shirt", "thin", "light", "dupatta"}
+    is_thin_flagged = any(tok in combined for tok in thin_terms)
+    if tonight_temp <= 15.0:
+        msg = (
+            "Cold night alert — thin shawls or cotton shirts won't hold heat; "
+            "thick blankets, wool sweaters, caps, socks, and jackets are prioritized."
+        )
+    else:
+        msg = (
+            "Mild evening — saving heavy blankets and jackets first for the next cold dip "
+            "(thin shawls flagged low warmth)."
+        )
+    return {
+        "tempC": round(tonight_temp, 1),
+        "level": "cold" if tonight_temp <= 15.0 else "mild",
+        "isThinItemFlagged": is_thin_flagged,
+        "message": msg,
+    }
+
+
 def handle_upload_url(event: dict[str, Any]) -> dict[str, Any]:
     """POST /upload-url: Generate S3 presigned PUT URL for donation photos."""
     body = parse_body(event)
@@ -1129,12 +1159,17 @@ def handle_create_pledge(event: dict[str, Any]) -> dict[str, Any]:
             ExpiresIn=3600,
         )
 
+    advisory = build_weather_advisory(weather, item_category, condition_notes)
     latency_ms = round((time.perf_counter() - started) * 1000)
     response_pledge = dict(pledge_item)
     response_pledge["imageUrl"] = image_url
     response_pledge["latencyMs"] = latency_ms
+    response_pledge["weatherAdvisory"] = advisory
 
-    return json_response(201, {"pledge": response_pledge, "latencyMs": latency_ms})
+    return json_response(
+        201,
+        {"pledge": response_pledge, "weatherAdvisory": advisory, "latencyMs": latency_ms},
+    )
 
 
 def execute_atomic_claim(
@@ -1225,6 +1260,9 @@ def execute_atomic_claim(
             }
         }
 
+    expires_at = (datetime.now(IST) + timedelta(minutes=20)).isoformat(
+        timespec="milliseconds"
+    )
     pending_ref = f"QUEUED_SQS:pending-{dispatch_id}"
     dispatch_item: dict[str, Any] = {
         "dispatchId": dispatch_id,
@@ -1238,8 +1276,10 @@ def execute_atomic_claim(
         "quantity": qty,
         "remainingNeedAfter": predicted_remaining,
         "stage": 1,
-        "status": "BATCH_CLAIMED",
+        "status": "CLAIMED",
         "deliveryStatus": "QUEUED_SQS",
+        "claimExpiresAt": expires_at,
+        "escalationAttempt": 0,
         "snsMessageId": pending_ref,
         "pledgeId": pledge_id,
         "requestTag": request_tag,
@@ -1980,6 +2020,7 @@ def handle_queue_health() -> dict[str, Any]:
             ),
             "lastProcessedAt": str(worker_stats.get("lastProcessedAt", "")),
             "processedCount": int(worker_stats.get("processedCount", 0)),
+            "telegramConfigured": TELEGRAM_CONFIGURED,
         },
     )
 
@@ -2240,6 +2281,534 @@ def handle_audit_verify() -> dict[str, Any]:
     )
 
 
+def compute_elderline_status(vulnerability: str) -> dict[str, Any] | None:
+    """Return verified Elderline 14567 card details when sighting involves elderly residents."""
+    if str(vulnerability).lower() != "elderly":
+        return None
+    hour_ist = datetime.now(IST).hour
+    return {
+        "number": "14567",
+        "label": "Elderline National Senior Helpline (Toll-Free)",
+        "hours": "8:00 AM – 8:00 PM daily",
+        "activeNow": 8 <= hour_ist < 20,
+    }
+
+
+def enrich_outreach_item(
+    item: dict[str, Any],
+    shelters: list[dict[str, Any]],
+    effective_temp_c: float,
+) -> dict[str, Any]:
+    """Attach nearest open shelter, scooter ETA, Google Maps Directions URL, and urgency score."""
+    enriched = dict(item)
+    lat = float(enriched.get("lat", 17.385))
+    lng = float(enriched.get("lng", 78.4867))
+    vuln = str(enriched.get("vulnerability", "solo")).lower()
+    people = max(1, int(enriched.get("peopleCount", 1)))
+
+    open_shelters = [
+        s for s in shelters if s.get("status") == "OPEN" and int(s.get("remainingNeed", 0)) > 0
+    ]
+    candidates = open_shelters if open_shelters else shelters
+
+    nearest = None
+    best_km = 999.0
+    for s in candidates:
+        d = haversine_km(lat, lng, float(s.get("lat", 17.385)), float(s.get("lng", 78.4867)))
+        if d < best_km:
+            best_km = d
+            nearest = s
+
+    dist_km = round(best_km, 2) if nearest else 2.5
+    eta_mins = max(4, round((dist_km / 20.0) * 60))
+
+    # Urgency weighting: vulnerability + headcount + wait age + cold weather
+    vuln_pts = {"elderly": 40.0, "children": 38.0, "family": 32.0, "solo": 22.0}.get(vuln, 24.0)
+    people_pts = min(20.0, people * 4.0)
+    thermal_pts = max(5.0, min(25.0, (24.0 - effective_temp_c) * 1.7))
+
+    age_pts = 5.0
+    created_raw = str(enriched.get("createdAt", ""))
+    if created_raw:
+        try:
+            created_dt = datetime.fromisoformat(created_raw)
+            if created_dt.tzinfo is None:
+                created_dt = created_dt.replace(tzinfo=IST)
+            mins_waiting = max(0.0, (datetime.now(IST) - created_dt).total_seconds() / 60.0)
+            age_pts = min(15.0, 5.0 + mins_waiting * 0.2)
+        except ValueError:
+            age_pts = 5.0
+
+    urgency_score = round(min(100.0, vuln_pts + people_pts + thermal_pts + age_pts), 1)
+    maps_url = f"https://www.google.com/maps/dir/?api=1&destination={lat},{lng}"
+
+    enriched["lat"] = lat
+    enriched["lng"] = lng
+    enriched["nearestShelterId"] = nearest.get("shelterId", "") if nearest else ""
+    enriched["nearestShelterName"] = (
+        nearest.get("name", "Nearest Night Shelter") if nearest else "Nearest Night Shelter"
+    )
+    enriched["distanceKm"] = dist_km
+    enriched["etaMins"] = eta_mins
+    enriched["urgencyScore"] = urgency_score
+    enriched["mapsUrl"] = maps_url
+    elderline = compute_elderline_status(vuln)
+    if elderline:
+        enriched["elderline"] = elderline
+    return enriched
+
+
+def get_enriched_outreach(effective_temp_c: float, shelters: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Load street outreach sightings from DISPATCHES_TABLE and rank active ones by urgency."""
+    raw = scan_all(dispatches_table)
+    items = [
+        enrich_outreach_item(r, shelters, effective_temp_c)
+        for r in raw
+        if r.get("recordType") == "OUTREACH"
+    ]
+    items.sort(
+        key=lambda o: (
+            1 if o.get("status") in ("ACTIVE", "DISPATCHED") else 0,
+            float(o.get("urgencyScore", 0.0)),
+        ),
+        reverse=True,
+    )
+    return items
+
+
+def handle_get_outreach(event: dict[str, Any]) -> dict[str, Any]:
+    """GET /outreach: Return live weather and active street sightings ranked by urgency."""
+    weather = get_hyderabad_weather()
+    effective_temp_c = float(weather["tonightMinTempC"])
+    shelters = get_real_shelters(effective_temp_c)
+    sightings = get_enriched_outreach(effective_temp_c, shelters)
+    return json_response(200, {"sightings": sightings, "weather": weather})
+
+
+def handle_create_outreach(event: dict[str, Any]) -> dict[str, Any]:
+    """POST /outreach: Pin a street outreach sighting, compute nearest shelter & ETA, alert SQS."""
+    body = parse_body(event)
+    try:
+        lat = float(body.get("lat", 17.4401))
+        lng = float(body.get("lng", 78.4682))
+    except (TypeError, ValueError):
+        return json_response(400, {"error": "BAD_COORDS", "message": "Valid numeric lat and lng are required."})
+
+    if not (-90.0 <= lat <= 90.0 and -180.0 <= lng <= 180.0):
+        return json_response(400, {"error": "BAD_COORDS", "message": "Coordinates out of valid range."})
+
+    landmark = str(body.get("landmark", "")).strip()
+    if not landmark:
+        return json_response(400, {"error": "BAD_REQUEST", "message": "Landmark description is required."})
+
+    try:
+        people_count = max(1, min(50, int(body.get("peopleCount", 1))))
+    except (TypeError, ValueError):
+        people_count = 1
+
+    vuln = str(body.get("vulnerability", "solo")).strip().lower()
+    if vuln not in {"elderly", "children", "family", "solo"}:
+        vuln = "solo"
+
+    raw_items = body.get("itemsNeeded") or ["Thick Blankets"]
+    if not isinstance(raw_items, list):
+        raw_items = [str(raw_items)]
+    items_needed = [str(x).strip() for x in raw_items if str(x).strip()][:6] or ["Thick Blankets"]
+    note = str(body.get("note", "")).strip()[:280]
+
+    oid = f"OUT-{uuid.uuid4().hex[:6].upper()}"
+    ts = now_ist_iso()
+
+    weather = get_hyderabad_weather()
+    effective_temp_c = float(weather["tonightMinTempC"])
+    shelters = get_real_shelters(effective_temp_c)
+
+    raw_record: dict[str, Any] = {
+        "dispatchId": f"outreach#{oid}",
+        "outreachId": oid,
+        "recordType": "OUTREACH",
+        "lat": Decimal(str(round(lat, 6))),
+        "lng": Decimal(str(round(lng, 6))),
+        "landmark": landmark[:140],
+        "peopleCount": people_count,
+        "vulnerability": vuln,
+        "itemsNeeded": items_needed,
+        "note": note,
+        "status": "ACTIVE",
+        "responderName": "",
+        "createdAt": ts,
+        "updatedAt": ts,
+    }
+    dispatches_table.put_item(Item=raw_record)
+
+    enriched = enrich_outreach_item(raw_record, shelters, effective_temp_c)
+
+    enqueue_dispatch_event(
+        subject=f"WarmHands Street Rescue ({vuln.upper()}): {landmark[:40]}",
+        sns_payload={
+            "event": "OUTREACH_ALERT",
+            "outreachId": oid,
+            "landmark": landmark,
+            "peopleCount": people_count,
+            "vulnerability": vuln,
+            "itemsNeeded": items_needed,
+            "nearestShelter": enriched["nearestShelterName"],
+            "etaMins": enriched["etaMins"],
+            "mapsUrl": enriched["mapsUrl"],
+        },
+        dispatch_id=f"outreach#{oid}",
+    )
+
+    return json_response(201, {"sighting": enriched})
+
+
+def handle_assign_outreach(outreach_id: str, event: dict[str, Any]) -> dict[str, Any]:
+    """POST /outreach/{id}/assign: Assign a responder or mark street sighting HELPED."""
+    body = parse_body(event)
+    responder = str(body.get("responderName", "Campus Outreach Team")).strip() or "Campus Outreach Team"
+    req_status = str(body.get("status", "DISPATCHED")).strip().upper()
+    new_status = req_status if req_status in {"DISPATCHED", "HELPED"} else "DISPATCHED"
+
+    pk = outreach_id if outreach_id.startswith("outreach#") else f"outreach#{outreach_id}"
+    existing = dispatches_table.get_item(Key={"dispatchId": pk}).get("Item")
+    if not existing:
+        return json_response(404, {"error": "NOT_FOUND", "message": "Street sighting not found."})
+
+    ts = now_ist_iso()
+    resp = dispatches_table.update_item(
+        Key={"dispatchId": pk},
+        UpdateExpression="SET #st = :st, responderName = :rn, updatedAt = :ts",
+        ExpressionAttributeNames={"#st": "status"},
+        ExpressionAttributeValues={":st": new_status, ":rn": responder[:80], ":ts": ts},
+        ReturnValues="ALL_NEW",
+    )
+
+    weather = get_hyderabad_weather()
+    effective_temp_c = float(weather["tonightMinTempC"])
+    shelters = get_real_shelters(effective_temp_c)
+    enriched = enrich_outreach_item(resp["Attributes"], shelters, effective_temp_c)
+    return json_response(200, {"sighting": enriched, "mapsUrl": enriched["mapsUrl"]})
+
+
+def handle_voice_brief(event: dict[str, Any]) -> dict[str, Any]:
+    """POST /voice-brief: Synthesize or serve cached S3 MP3 audio via Amazon Polly Neural Kajal."""
+    body = parse_body(event)
+    text = str(body.get("text", "")).strip()
+    lang = str(body.get("lang", "en")).strip().lower()
+
+    if not text:
+        return json_response(400, {"error": "BAD_REQUEST", "message": "Text is required for voice brief."})
+    if len(text) > 350:
+        text = text[:350]
+
+    if lang == "te":
+        return json_response(
+            200,
+            {
+                "supported": False,
+                "fallbackLang": "hi",
+                "message": (
+                    "Amazon Polly does not yet offer a Telugu voice in ap-south-1; "
+                    "use Amazon Translate for Telugu text and Kajal Neural for Hindi/English audio."
+                ),
+            },
+        )
+
+    language_code = "hi-IN" if lang == "hi" else "en-IN"
+    cache_key = f"voice-cache/{hashlib.sha256(f'{language_code}|{text}'.encode('utf-8')).hexdigest()}.mp3"
+
+    audio_bytes: bytes | None = None
+    cached = False
+    try:
+        obj = s3_client.get_object(Bucket=BUCKET_NAME, Key=cache_key)
+        audio_bytes = obj["Body"].read()
+        cached = True
+    except ClientError:
+        audio_bytes = None
+
+    if audio_bytes is None:
+        polly_resp = polly_client.synthesize_speech(
+            Text=text,
+            OutputFormat="mp3",
+            Engine="neural",
+            VoiceId="Kajal",
+            LanguageCode=language_code,
+        )
+        audio_stream = polly_resp.get("AudioStream")
+        audio_bytes = audio_stream.read() if audio_stream else b""
+        if audio_bytes:
+            try:
+                s3_client.put_object(
+                    Bucket=BUCKET_NAME,
+                    Key=cache_key,
+                    Body=audio_bytes,
+                    ContentType="audio/mpeg",
+                )
+            except ClientError:
+                pass
+
+    audio_b64 = base64.b64encode(audio_bytes).decode("ascii")
+    return json_response(
+        200,
+        {
+            "supported": True,
+            "voiceId": "Kajal",
+            "engine": "neural",
+            "languageCode": language_code,
+            "cached": cached,
+            "contentType": "audio/mpeg",
+            "audioBase64": audio_b64,
+        },
+    )
+
+
+def handle_translate(event: dict[str, Any]) -> dict[str, Any]:
+    """POST /translate: Translate note text using Amazon Translate with DynamoDB/memory cache."""
+    body = parse_body(event)
+    text = str(body.get("text", "")).strip()
+    target_lang = str(body.get("targetLang", "te")).strip().lower()
+
+    if not text:
+        return json_response(400, {"error": "BAD_REQUEST", "message": "Text is required."})
+    if len(text) > 500:
+        text = text[:500]
+    if target_lang not in {"te", "hi", "en"}:
+        return json_response(400, {"error": "BAD_LANG", "message": "targetLang must be te, hi, or en."})
+
+    cache_id = hashlib.sha256(f"{target_lang}|{text}".encode("utf-8")).hexdigest()[:16]
+    if cache_id in _TRANSLATE_CACHE:
+        return json_response(200, {**_TRANSLATE_CACHE[cache_id], "cached": True})
+
+    ddb_cache_key = f"meta-tr-{target_lang}-{cache_id}"
+    try:
+        cached_row = shelters_table.get_item(Key={"shelterId": ddb_cache_key}).get("Item")
+        if cached_row and cached_row.get("translatedText"):
+            payload = {
+                "translatedText": str(cached_row["translatedText"]),
+                "sourceLang": str(cached_row.get("sourceLang", "en")),
+                "targetLang": target_lang,
+                "engine": "amazon-translate",
+                "region": REGION,
+            }
+            _TRANSLATE_CACHE[cache_id] = payload
+            return json_response(200, {**payload, "cached": True})
+    except ClientError:
+        pass
+
+    resp = translate_client.translate_text(
+        Text=text,
+        SourceLanguageCode="auto",
+        TargetLanguageCode=target_lang,
+    )
+    payload = {
+        "translatedText": str(resp.get("TranslatedText", text)),
+        "sourceLang": str(resp.get("SourceLanguageCode", "en")),
+        "targetLang": target_lang,
+        "engine": "amazon-translate",
+        "region": REGION,
+    }
+    _TRANSLATE_CACHE[cache_id] = payload
+    try:
+        shelters_table.put_item(
+            Item={
+                "shelterId": ddb_cache_key,
+                "translatedText": payload["translatedText"],
+                "sourceLang": payload["sourceLang"],
+                "targetLang": target_lang,
+                "updatedAt": now_ist_iso(),
+            }
+        )
+    except ClientError:
+        pass
+
+    return json_response(200, {**payload, "cached": False})
+
+
+def escalate_expired_claim(
+    dispatch_id: str, reason: str = "AUTO_TIMEOUT"
+) -> tuple[int, dict[str, Any]]:
+    """Atomically release a stale CLAIMED pickup, append SHA-256 ledger block, and alert SQS/SNS."""
+    existing = dispatches_table.get_item(Key={"dispatchId": dispatch_id}).get("Item")
+    if not existing:
+        return 404, {"error": "NOT_FOUND", "message": "Dispatch not found."}
+
+    curr_status = str(existing.get("status", ""))
+    if curr_status not in {"CLAIMED", "BATCH_CLAIMED"}:
+        return 409, {
+            "error": "NOT_CLAIMED",
+            "message": f"Dispatch is currently {curr_status}; only active CLAIMED pickups can escalate.",
+        }
+
+    ts = now_ist_iso()
+    shelter_id = str(existing.get("shelterId", ""))
+    shelter_name = str(existing.get("shelterName", shelter_id))
+    prev_volunteer = str(existing.get("volunteerName", "Volunteer"))
+    qty = int(existing.get("quantity", 1))
+    route_str = str(existing.get("route", f"{existing.get('originHostel', 'Hostel')} -> {shelter_name}"))
+    prev_attempt = int(existing.get("escalationAttempt", 0))
+    next_attempt = prev_attempt + 1
+
+    dispatch_update = {
+        "Update": {
+            "TableName": DISPATCHES_TABLE,
+            "Key": {"dispatchId": dispatch_id},
+            "UpdateExpression": (
+                "SET #st = :packed, stage = :one, volunteerName = :unassigned, "
+                "escalationAttempt = :attempt, lastEscalatedAt = :ts, "
+                "claimExpiresAt = :empty, deliveryStatus = :qs, eventType = :evt, updatedAt = :ts"
+            ),
+            "ConditionExpression": "#st IN (:claimed, :batch_claimed)",
+            "ExpressionAttributeNames": {"#st": "status"},
+            "ExpressionAttributeValues": {
+                ":packed": "PACKED",
+                ":one": 1,
+                ":unassigned": "Unassigned (Re-queued)",
+                ":attempt": next_attempt,
+                ":ts": ts,
+                ":empty": "",
+                ":qs": "QUEUED_SQS",
+                ":evt": "ESC_TIMEOUT_RELEASED",
+                ":claimed": "CLAIMED",
+                ":batch_claimed": "BATCH_CLAIMED",
+            },
+        }
+    }
+
+    pending_ref = f"QUEUED_SQS:esc-{dispatch_id}"
+    try:
+        audit_block = execute_hash_chained_transaction(
+            event_type="ESC_TIMEOUT_RELEASED",
+            route=f"ESCALATED ({route_str})",
+            delivery_status="QUEUED_SQS",
+            sns_message_id=pending_ref,
+            payload={
+                "dispatchId": dispatch_id,
+                "reason": reason,
+                "previousVolunteer": prev_volunteer,
+                "shelterId": shelter_id,
+                "escalationAttempt": next_attempt,
+            },
+            extra_transact_items=[dispatch_update],
+            audit_extra={
+                "targetDispatchId": dispatch_id,
+                "shelterId": shelter_id,
+                "shelterName": shelter_name,
+                "volunteerName": prev_volunteer,
+                "quantity": qty,
+            },
+        )
+    except ddb_client.exceptions.TransactionCanceledException:
+        return 409, {
+            "error": "ESCALATION_CONFLICT",
+            "message": "Pickup was already picked up or released concurrently.",
+        }
+
+    sqs_ref = enqueue_dispatch_event(
+        subject=f"WarmHands Urgent Re-Queue: {shelter_name}",
+        sns_payload={
+            "event": "DISPATCH_ESCALATED",
+            "reason": reason,
+            "dispatchId": dispatch_id,
+            "shelterName": shelter_name,
+            "previousVolunteer": prev_volunteer,
+            "quantity": qty,
+            "route": route_str,
+        },
+        dispatch_id=dispatch_id,
+        audit_id=audit_block["auditId"],
+    )
+
+    try:
+        dispatches_table.update_item(
+            Key={"dispatchId": dispatch_id},
+            UpdateExpression="SET snsMessageId = :sid",
+            ExpressionAttributeValues={":sid": sqs_ref},
+        )
+        audit_table.update_item(
+            Key={"auditId": audit_block["auditId"]},
+            UpdateExpression="SET snsMessageId = :sid",
+            ExpressionAttributeValues={":sid": sqs_ref},
+        )
+    except ClientError:
+        pass
+
+    updated_raw = dispatches_table.get_item(Key={"dispatchId": dispatch_id}).get("Item") or {}
+    updated_dispatch = attach_handoff_token(updated_raw)
+
+    voice_en = (
+        f"Urgent WarmHands update. Pickup for {shelter_name} with {qty} warm blankets and jackets "
+        f"was released after a 20 minute timeout and is ready for a backup volunteer."
+    )
+    voice_hi = (
+        f"वॉर्महैंड्स जरूरी सूचना। {shelter_name} के {qty} कंबल और जैकेट का बैच बीस मिनट पूरे होने पर "
+        f"दोबारा उपलब्ध हो गया है। कृपया नजदीकी स्वयंसेवक इसे तुरंत उठाएं।"
+    )
+
+    return 200, {
+        "status": "ESCALATED",
+        "reason": reason,
+        "message": (
+            f"Volunteer missed the 20-min window. Lock released automatically, "
+            f"ledger stamped (ESC_TIMEOUT_RELEASED), and backup volunteers alerted via SQS/SNS."
+        ),
+        "dispatch": updated_dispatch,
+        "audit": audit_block,
+        "snsMessageId": sqs_ref,
+        "voiceSummaryEn": voice_en,
+        "voiceSummaryHi": voice_hi,
+    }
+
+
+def handle_simulate_timeout(dispatch_id: str) -> dict[str, Any]:
+    """POST /dispatches/{id}/simulate-timeout: Trigger immediate ghost-volunteer timeout release."""
+    code, body = escalate_expired_claim(dispatch_id, reason="SIMULATED_TIMEOUT")
+    return json_response(code, body)
+
+
+def handle_escalation_sweep() -> dict[str, Any]:
+    """Scheduled EventBridge 5-min sweep: release expired CLAIMED pickups automatically."""
+    now_iso = now_ist_iso()
+    raw = scan_all(dispatches_table)
+    escalated_ids: list[str] = []
+    for item in raw:
+        if item.get("recordType") != "DISPATCH":
+            continue
+        if str(item.get("status", "")) not in {"CLAIMED", "BATCH_CLAIMED"}:
+            continue
+        exp = str(item.get("claimExpiresAt", "")).strip()
+        if exp and exp < now_iso:
+            code, _ = escalate_expired_claim(str(item["dispatchId"]), reason="AUTO_TIMEOUT")
+            if code == 200:
+                escalated_ids.append(str(item["dispatchId"]))
+    return {"sweepAt": now_iso, "escalatedCount": len(escalated_ids), "escalatedIds": escalated_ids}
+
+
+def handle_alerts_subscribe(event: dict[str, Any]) -> dict[str, Any]:
+    """POST /alerts/subscribe: Subscribe an email endpoint to WarmHands SNS alert topic."""
+    body = parse_body(event)
+    email = str(body.get("email", "")).strip()
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        return json_response(400, {"error": "BAD_EMAIL", "message": "Please enter a valid email address."})
+
+    if not SNS_TOPIC_ARN:
+        return json_response(500, {"error": "NO_SNS", "message": "SNS_TOPIC_ARN is not configured."})
+
+    resp = sns_client.subscribe(
+        TopicArn=SNS_TOPIC_ARN,
+        Protocol="email",
+        Endpoint=email,
+    )
+    return json_response(
+        200,
+        {
+            "status": "PENDING_CONFIRMATION",
+            "email": email,
+            "subscriptionArn": resp.get("SubscriptionArn", "pending confirmation"),
+            "message": "Confirmation email sent via Amazon SNS — click the link in your inbox to receive live alerts.",
+        },
+    )
+
+
 def clear_table_items(table: Any, pk_name: str) -> None:
     """Delete all existing items from a DynamoDB table idempotently."""
     items = scan_all(table)
@@ -2463,7 +3032,7 @@ def handle_reset() -> dict[str, Any]:
         {
             "dispatchId": "DSP-SEED01",
             "recordType": "DISPATCH",
-            "eventType": "DISPATCH_PICKED_UP",
+            "eventType": "BATCH_LOCK_ACQUIRED",
             "shelterId": "shelter-secunderabad",
             "shelterName": "Secunderabad Railway Shelter",
             "originHostel": "Hostel-A",
@@ -2472,8 +3041,10 @@ def handle_reset() -> dict[str, Any]:
             "quantity": 5,
             "remainingNeedAfter": 8,
             "stage": 2,
-            "status": "PICKED_UP",
-            "deliveryStatus": "IN_TRANSIT",
+            "status": "CLAIMED",
+            "deliveryStatus": "QUEUED_SQS",
+            "claimExpiresAt": (now + timedelta(minutes=20)).isoformat(timespec="milliseconds"),
+            "escalationAttempt": 0,
             "snsMessageId": "seed-sns-882a-491c",
             "timestamp": (now - timedelta(minutes=12)).isoformat(timespec="milliseconds"),
             "clockIst": (now - timedelta(minutes=12)).strftime("%H:%M:%S.%f")[:-3],
@@ -2501,6 +3072,45 @@ def handle_reset() -> dict[str, Any]:
     with dispatches_table.batch_writer() as batch:
         for d in dispatches:
             batch.put_item(Item=d)
+
+    outreach_seeds = [
+        {
+            "dispatchId": "outreach#OUT-SEED01",
+            "outreachId": "OUT-SEED01",
+            "recordType": "OUTREACH",
+            "lat": Decimal("17.4419"),
+            "lng": Decimal("78.4685"),
+            "landmark": "Near Begumpet Flyover Pillar 12",
+            "peopleCount": 2,
+            "vulnerability": "elderly",
+            "itemsNeeded": ["Thick Blankets", "Caps / Socks"],
+            "note": "Two elderly seniors resting near bus shelter after evening rain.",
+            "status": "ACTIVE",
+            "responderName": "",
+            "createdAt": (now - timedelta(minutes=18)).isoformat(timespec="milliseconds"),
+            "updatedAt": ts_now,
+        },
+        {
+            "dispatchId": "outreach#OUT-SEED02",
+            "outreachId": "OUT-SEED02",
+            "recordType": "OUTREACH",
+            "lat": Decimal("17.3638"),
+            "lng": Decimal("78.4761"),
+            "landmark": "Charminar East Bus Bay Corner",
+            "peopleCount": 4,
+            "vulnerability": "family",
+            "itemsNeeded": ["Thick Blankets", "Jackets", "Sleeping Mats"],
+            "note": "Migrant family with two young children near closed market stalls.",
+            "status": "ACTIVE",
+            "responderName": "",
+            "createdAt": (now - timedelta(minutes=9)).isoformat(timespec="milliseconds"),
+            "updatedAt": ts_now,
+        },
+    ]
+
+    with dispatches_table.batch_writer() as batch:
+        for o in outreach_seeds:
+            batch.put_item(Item=o)
 
     audit_table.put_item(
         Item={
@@ -2536,6 +3146,7 @@ def handle_reset() -> dict[str, Any]:
                 "shelters": len(shelters),
                 "pledges": len(pledges),
                 "dispatches": len(dispatches),
+                "outreach": len(outreach_seeds),
             },
         },
     )
@@ -2585,6 +3196,19 @@ def handle_get_dashboard(event: dict[str, Any]) -> dict[str, Any]:
     ]
     dispatches.sort(key=lambda x: str(x.get("timestamp", "")), reverse=True)
 
+    outreach = [
+        enrich_outreach_item(e, shelters, effective_temp_c)
+        for e in raw_dispatches
+        if e.get("recordType") == "OUTREACH"
+    ]
+    outreach.sort(
+        key=lambda o: (
+            1 if o.get("status") in ("ACTIVE", "DISPATCHED") else 0,
+            float(o.get("urgencyScore", 0.0)),
+        ),
+        reverse=True,
+    )
+
     raw_audit = scan_all(audit_table)
     audit_logs = [a for a in raw_audit if a.get("auditId") != "meta-ledger-head"]
     audit_logs.sort(key=lambda x: int(x.get("seq", 0)), reverse=True)
@@ -2633,12 +3257,16 @@ def handle_get_dashboard(event: dict[str, Any]) -> dict[str, Any]:
             "shelters": shelters,
             "dispatches": dispatches,
             "auditLogs": audit_logs,
+            "outreach": outreach,
         },
     )
 
 
 def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
-    """Entry point for API Gateway HTTP API v2 proxy integration."""
+    """Entry point for API Gateway HTTP API v2 proxy integration and EventBridge escalation sweep."""
+    if event.get("source") == "warmhands.escalation.sweep":
+        return handle_escalation_sweep()
+
     method = (
         event.get("requestContext", {})
         .get("http", {})
@@ -2661,6 +3289,9 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             return handle_stress_test(event)
         if method == "POST" and path.endswith("/dispatches/action"):
             return handle_dispatch_action(event)
+        m_timeout = re.match(r"^.*/dispatches/([^/]+)/simulate-timeout$", path)
+        if method == "POST" and m_timeout:
+            return handle_simulate_timeout(m_timeout.group(1))
         if method == "POST" and path.endswith("/reset"):
             return handle_reset()
         if method == "POST" and path.endswith("/queue-test-dlq"):
@@ -2669,6 +3300,19 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             return handle_queue_purge()
         if method == "POST" and path.endswith("/handoff/confirm"):
             return handle_handoff_confirm(event)
+        if method == "GET" and path.endswith("/outreach"):
+            return handle_get_outreach(event)
+        if method == "POST" and path.endswith("/outreach"):
+            return handle_create_outreach(event)
+        m_assign = re.match(r"^.*/outreach/([^/]+)/assign$", path)
+        if method == "POST" and m_assign:
+            return handle_assign_outreach(m_assign.group(1), event)
+        if method == "POST" and path.endswith("/voice-brief"):
+            return handle_voice_brief(event)
+        if method == "POST" and path.endswith("/translate"):
+            return handle_translate(event)
+        if method == "POST" and path.endswith("/alerts/subscribe"):
+            return handle_alerts_subscribe(event)
         if method == "GET" and path.endswith("/audit/verify"):
             return handle_audit_verify()
         if method == "GET" and path.endswith("/queue-health"):

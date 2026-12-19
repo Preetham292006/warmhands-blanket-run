@@ -1,6 +1,6 @@
-# WarmHands (Blanket Run)
+# WarmHands (Blanket Run) v5.0
 
-WarmHands connects surplus winter jackets and blankets from Hyderabad student hostels to the city night shelters that need them most each night. It uses AI photo verification to block fake or duplicate donations, prevents two volunteers from accidentally claiming the same pickup batch, and lets shelter wardens confirm deliveries via a multilingual mobile QR handoff.
+WarmHands connects surplus blankets & jackets from Hyderabad campus hostels to the city night shelters and people sleeping outdoors who need warmth most tonight. It verifies donation photos with AI, matches street outreach sightings with GPS and scooter ETAs, locks volunteer pickups so two people never claim the same batch, automatically escalates ghosted pickups after 20 minutes, speaks Hindi/English voice briefs via Amazon Polly, and lets shelter wardens confirm delivery in English, తెలుగు, or हिन्दी.
 
 - **Open Live App (No Login Required):** https://main.d3rg44erd9tgz9.amplifyapp.com
 - **Live Backend API (`ap-south-1`):** `https://aowl5pqomf.execute-api.ap-south-1.amazonaws.com`
@@ -11,51 +11,62 @@ WarmHands connects surplus winter jackets and blankets from Hyderabad student ho
 
 | Step | Page | Click This | What You'll See |
 |---|---|---|---|
-| **1** | **Overview** (`/`) | `Pretend It's 9°C Tonight` (or any shelter circle) | Hyderabad shelters re-score live on the OpenStreetMap map as overnight temperatures drop |
-| **2** | **Donate** (`/intake`) | `Try sample coffee cup` then `Verify & Donate Blankets/Jackets` | AI blocks the coffee cup (`HTTP 422`), draws bounding boxes on a real jacket, and rejects duplicate photos (`HTTP 409`) |
-| **3** | **Volunteer** (`/race-lab`) | `Try 25 People at Once` | Animated 25-dot dark RaceArena where exactly `1` volunteer wins the batch and `24` are safely blocked (`0` double-bookings) |
-| **4** | **Track** (`/dispatch`) | `Simulate Emergency Redirect` & scan the QR code | Route recalculates with ranked breakdown, tamper-check validates SHA-256 logs, and `/handoff/` confirms delivery in **English / తెలుగు / हिन्दी** |
+| **1** | **Overview** (`/`) | `Pretend It's 9°C Tonight` (or any shelter circle) | Hyderabad shelters & amber street sighting pins update live on the OpenStreetMap map |
+| **2** | **Spot Help** (`/outreach`) | `Use My Current Location` + `Pin Location & Match Nearest Helper` | Computes closest open shelter, scooter ETA, Google Maps Directions, `Elderline 14567`, & Polly voice brief |
+| **3** | **Donate** (`/intake`) | `Try sample coffee cup` then `Verify & Donate Blankets/Jackets` | AI blocks the coffee cup (`422`), draws bounding boxes on a coat, shows live weather advisory, & stops duplicate photos (`409`) |
+| **4** | **Volunteer** (`/race-lab`) | `Try 25 People at Once` | Animated 25-dot dark `RaceArena` where `1` volunteer locks the batch & `24` are safely blocked (`0` oversold) |
+| **5** | **Track & QR** (`/dispatch`) | `Simulate 20-Min No-Show`, `Listen (HI)`, `Translate Note`, & QR code | Triggers timeout escalation + `ESC_TIMEOUT_RELEASED` SHA-256 block, speaks via Polly `Kajal`, translates to Telugu, & confirms in **EN / తెలుగు / हिन्दी** |
 
-> Safe public sandbox: click anything you like and hit **Reset** in the top bar anytime to restore all 5 shelters to clean demo blankets & jackets inventory.
+> Safe public sandbox: click anything you like and hit **Reset** in the top bar anytime to restore clean demo data (`5` shelters, `3` pledges, `2` dispatches, `2` street sightings).
+
+---
+
+## Honesty, Real Data & Known Limits
+
+- **Live AWS Services (`ap-south-1` Mumbai · Zero External AI API Keys):** AWS Amplify Hosting, Amazon API Gateway HTTP API v2, AWS Lambda (API + SQS Worker), Amazon S3 (uploads + MP3 voice cache), Amazon Rekognition (`DetectLabels`), Amazon DynamoDB (4 on-demand tables + `TransactWriteItems` ACID locks), Amazon SQS + DLQ, Amazon SNS (`Publish` + `Subscribe`), Amazon EventBridge (`rate(5 minutes)` timeout sweep), Amazon Polly (`Neural`, `VoiceId="Kajal"`), and Amazon Translate (`translate_text` + `comprehend:DetectDominantLanguage`).
+- **Live External Civic & Open Data:** Live overnight temperatures via **Open-Meteo** (`latitude=17.385, longitude=78.4867`, 15-minute DynamoDB cache fallback), street tiles via **OpenStreetMap**, and verified civic reference for **Elderline `14567`** (Toll-Free National Senior Helpline, `8:00 AM – 8:00 PM daily`, paired with live IST open/after-hours status).
+- **AWS Region Capability Note:** Amazon Polly does not currently offer a Telugu (`te-IN`) voice or Generative voices (`Kiara`/`Arjun`) in `ap-south-1`. WarmHands handles this honestly: **Amazon Translate** renders live Telugu/Hindi text, while **Amazon Polly Neural (`Kajal`)** synthesizes Hindi (`hi-IN`) and Indian English (`en-IN`) voice briefs (`te` calls return `{ supported: false, fallbackLang: "hi" }`).
+- **Seeded Demo State vs Live Writes:** Calling `POST /reset` seeds 5 Hyderabad night shelters, 3 baseline pledges, 2 dispatches, and 2 street sightings so judges immediately have an active workspace. All user donations, S3 photo uploads, concurrent claim tests, voice syntheses, translations, timeout escalations, and QR deliveries execute live against AWS.
 
 ---
 
 ## Technical Architecture & Proof
 
-### Serverless Architecture (`ap-south-1` Mumbai · Zero External API Keys)
+### Serverless Architecture (`ap-south-1` Mumbai)
 
 ```mermaid
 flowchart LR
-  UI["Next.js App Router + Leaflet\n(AWS Amplify Hosting)"] -->|REST + Idempotency-Key| APIGW["Amazon API Gateway\nHTTP API v2 (CORS)"]
+  UI["Next.js 15 App Router + Leaflet\n6 Routes on AWS Amplify"] -->|REST + Idempotency-Key| APIGW["Amazon API Gateway\nHTTP API v2 (CORS)"]
   QR["Mobile Warden QR Handoff\n/handoff (EN / తెలుగు / हिन्दी)"] -->|HMAC-SHA256 Token| APIGW
-  UI -->|Presigned PUT\nJPEG / PNG| S3["Amazon S3\nwarmhands-uploads-677132534042-ap-south-1"]
+  UI -->|Presigned PUT\nJPEG / PNG| S3["Amazon S3\nUploads + Polly MP3 Cache"]
+  EB["EventBridge Rule\nrate(5 minutes)"] -->|Escalation Sweep| LMB
   APIGW --> LMB["AWS Lambda (API)\nwarmhands-api (Python 3.12)"]
-  LMB -->|4s Timeout + 15m Cache| METEO["Open-Meteo Weather\nOvernight Low + Current"]
+  LMB -->|4s Timeout + 15m Cache| METEO["Open-Meteo Weather\nOvernight Low + Advisory"]
   LMB -->|DetectLabels + BBox + SHA-256| REK["Amazon Rekognition\nGate 422 / Dedupe 409"]
   REK -->|S3Object Read| S3
-  LMB -->|TransactWriteItems| DDB["Amazon DynamoDB (4 Tables)\nPledges • Shelters • Dispatches • Audit"]
-  LMB -->|Enqueue Dispatch Event| SQS["Amazon SQS\nwarmhands-dispatch-queue"]
+  LMB -->|Neural Kajal MP3| POLLY["Amazon Polly\nHindi & English Briefs"]
+  LMB -->|te / hi Translation| TRANS["Amazon Translate\n+ Comprehend Auto-Detect"]
+  LMB -->|TransactWriteItems| DDB["Amazon DynamoDB (4 Tables)\nPledges • Shelters • Dispatches/Outreach • Audit"]
+  LMB -->|Enqueue Alert / Escalation| SQS["Amazon SQS\nwarmhands-dispatch-queue"]
   SQS -->|maxReceiveCount=3| DLQ["Amazon SQS DLQ\nwarmhands-dispatch-dlq"]
-  SQS -->|Event Source Mapping\nBatch=5| WRK["Worker Lambda\nwarmhands-dispatch-worker"]
-  WRK -->|Async Publish| SNS["Amazon SNS\nwarmhands-dispatch-alerts"]
-  WRK -->|Write-back snsMessageId| DDB
+  SQS -->|Batch=5| WRK["Worker Lambda\nwarmhands-dispatch-worker"]
+  WRK -->|Async Publish| SNS["Amazon SNS\nEmail Subscribe + Topic Alerts"]
+  WRK -.->|Optional Env Hook| TG["Telegram Bot API\n(Zero secrets in repo)"]
 ```
-
----
 
 ### Deployed AWS Resources (`ap-south-1`)
 
 | Resource | Identifier / ARN | Purpose |
 |---|---|---|
-| **AWS Amplify Hosting** | `d3rg44erd9tgz9` (`https://main.d3rg44erd9tgz9.amplifyapp.com`) | Static Next.js export with HTTP `200` on all 5 routes |
-| **HTTP API Gateway v2** | `https://aowl5pqomf.execute-api.ap-south-1.amazonaws.com` | Public CORS API (`Idempotency-Key`, `/handoff`, `/queue-health`, `/queue-purge`) |
-| **API Lambda** | `arn:aws:lambda:ap-south-1:677132534042:function:warmhands-api` | Weather triage, CV guardrails, ACID `TransactWriteItems`, HMAC QR, stress test |
-| **SQS Main Queue** | `arn:aws:sqs:ap-south-1:677132534042:warmhands-dispatch-queue` | Decoupled async event buffer (`VisibilityTimeout=10s`, `maxReceiveCount=3`) |
-| **SQS Dead-Letter Queue** | `arn:aws:sqs:ap-south-1:677132534042:warmhands-dispatch-dlq` | Isolates failed/poison-pill notifications for inspection |
-| **Worker Lambda** | `arn:aws:lambda:ap-south-1:677132534042:function:warmhands-dispatch-worker` | Least-privilege SQS consumer publishing to SNS & updating status |
-| **DynamoDB Tables** | `WarmHands-Pledges`, `WarmHands-Shelters`, `WarmHands-Dispatches`, `WarmHands-Audit` | Pledges + hashes, shelter coords/weather, dispatches/idempotency, SHA-256 ledger |
-| **S3 Bucket** | `warmhands-uploads-677132534042-ap-south-1` | CORS-enabled donor photo uploads |
-| **Amazon SNS Topic** | `arn:aws:sns:ap-south-1:677132534042:warmhands-dispatch-alerts` | Real-time intake, dispatch, reroute, and QR confirmation alerts |
+| **AWS Amplify Hosting** | `d3rg44erd9tgz9` (`https://main.d3rg44erd9tgz9.amplifyapp.com`) | Static Next.js export with HTTP `200` on all 6 routes |
+| **HTTP API Gateway v2** | `https://aowl5pqomf.execute-api.ap-south-1.amazonaws.com` | Public CORS API (`/outreach`, `/voice-brief`, `/translate`, `/simulate-timeout`, `/alerts/subscribe`) |
+| **API Lambda** | `arn:aws:lambda:ap-south-1:677132534042:function:warmhands-api` | Weather triage, outreach GPS, CV guardrails, Polly/Translate, ACID claims, timeout escalation |
+| **EventBridge Schedule Rule** | `warmhands-escalation-sweep` (`rate(5 minutes)`, `ENABLED`) | Automatic periodic check releasing expired `CLAIMED` volunteer pickups |
+| **SQS Main Queue + DLQ** | `warmhands-dispatch-queue` / `warmhands-dispatch-dlq` | Decoupled event buffer (`VisibilityTimeout=10s`, `maxReceiveCount=3`) |
+| **Worker Lambda** | `arn:aws:lambda:ap-south-1:677132534042:function:warmhands-dispatch-worker` | SQS consumer -> SNS topic publish + optional Telegram hook |
+| **DynamoDB Tables** | `WarmHands-Pledges`, `WarmHands-Shelters`, `WarmHands-Dispatches`, `WarmHands-Audit` | Pledges/hashes, shelters/weather, dispatches/outreach, SHA-256 tamper-evident ledger |
+| **S3 Bucket** | `warmhands-uploads-677132534042-ap-south-1` | CORS donor uploads & cached `voice-cache/*.mp3` audio |
+| **Amazon SNS Topic** | `arn:aws:sns:ap-south-1:677132534042:warmhands-dispatch-alerts` | Live email subscription & dispatch/escalation alerts |
 
 ---
 
@@ -66,30 +77,21 @@ flowchart LR
 | AWS Service | Usage Assumption (10k Pledges) | Estimated Free-Tier | Estimated Post-Free-Tier |
 |---|---|---|---|
 | **HTTP API Gateway v2** | 40,000 requests | `$0.00` (1M/mo) | `$0.04` |
-| **AWS Lambda (API + Worker)** | 50,000 invocations @ 512–1024 MB, 120ms avg | `$0.00` (1M req / 400k GB-s) | `$0.11` |
-| **Amazon S3** | 10,000 photos (~1.5 MB avg) + PUT/GET | `$0.00` (5 GB) / `~$0.25` | `$0.43` |
+| **AWS Lambda (API + Worker)** | 50,000 invocations @ 256–1024 MB | `$0.00` (1M req / 400k GB-s) | `$0.11` |
+| **Amazon S3** | 10,000 photos + cached MP3 objects | `$0.00` (5 GB) / `~$0.25` | `$0.43` |
 | **Amazon Rekognition** | 10,000 `DetectLabels` calls (`$0.001`/img) | `$5.00` (5k free/mo) | `$10.00` |
-| **Amazon DynamoDB** | On-Demand `TransactWriteItems` (2x WCU) + Reads | `$0.00` (25 WCU/RCU eq.) | `$0.18` |
-| **SQS + DLQ & SNS** | 30,000 SQS msgs + 20,000 SNS alerts | `$0.00` (1M free) | `$0.02` |
-| **AWS Amplify Hosting** | Static export (~395 KB) + 10 GB egress | `$0.00` (15 GB/mo) | `$1.50` |
-| **Total (10,000 Pledges)** | **Full Serverless Stack** | **`~$5.25`** | **`~$12.28` (`$0.0012/pledge`)** |
+| **Polly Neural + Translate** | Cache-deduplicated voice & text briefs | `$0.00` (first 1M/2M chars) | `~$0.40` |
+| **Amazon DynamoDB** | On-Demand `TransactWriteItems` + Reads | `$0.00` (25 WCU/RCU eq.) | `$0.18` |
+| **SQS + DLQ + SNS + EventBridge** | 30k SQS msgs + 20k SNS alerts + 5-min rule | `$0.00` | `$0.02` |
+| **AWS Amplify Hosting** | Static export (~930 KB zip) | `$0.00` (15 GB/mo) | `$1.50` |
+| **Total (10,000 Pledges)** | **Full Serverless Stack** | **`~$5.25`** | **`~$12.68` (`$0.0013/pledge`)** |
 
 ---
 
-### Automated `pytest` Verification Summary
+### AI Tools & Credits
 
-Executed `backend/.venv/Scripts/python.exe -m pytest backend/tests/test_warmhands_suite.py -v` against live `ap-south-1`: **8 passed in 14.16s**:
-
-| Test Case | Verified Assertion | Result |
-|---|---|---|
-| `test_weather_tonight_min_and_urgency_math` | Open-Meteo `tonightMinTempC` drives urgency; `9°C` cold snap increases urgency | PASSED |
-| `test_non_winter_guardrail_422` | Rekognition rejects non-winter item with `422 UNSUPPORTED_ITEM` | PASSED |
-| `test_jacket_bbox_and_duplicate_photo_409` | Jacket upload returns `201` (`amazon-rekognition`) + bounding boxes; photo-free records `text-heuristic`; duplicate returns `409 DUPLICATE_PHOTO` | PASSED |
-| `test_idempotency_key_replay` | Retried `POST /claims` with same `Idempotency-Key` returns `idempotentReplay: true` | PASSED |
-| `test_25_thread_thundering_herd_invariant` | 25 concurrent threads yield `1× 200`, `24× 409`, `0` oversold, `invariantHolds=true` | PASSED |
-| `test_deterministic_cost_aware_reroute` | 2 sequential reroutes strictly guarantee `newUrgency > oldUrgency` (<96) & zero `+-` formatting | PASSED |
-| `test_hmac_handoff_tamper_403_and_valid_confirm` | Tampered token returns `403`; valid HMAC confirms delivery (`DELIVERED`) | PASSED |
-| `test_audit_verify_and_queue_health` | SHA-256 chain `valid=true`; SQS worker async SNS `processedCount >= 1`; `POST /queue-purge` drains DLQ to `0` | PASSED |
+- **Built with:** **Google Antigravity** and **Gemini** models for full-stack architecture, TypeScript/Python implementation, AWS CLI provisioning, and automated verification.
+- **Open-Source Frameworks & Libraries:** Next.js 15, React 19, Tailwind CSS, Framer Motion, GSAP (`gsap` / `@gsap/react`), React Bits (`SplitText`, `BlurText`, `SpotlightCard`, `TiltedCard`, `Magnet`, `BorderGlow`, `Grainient`, `ClickSpark`), Leaflet + OpenStreetMap tiles, Lucide Icons, `qrcode.react`, and Taste Skill (`Leonxlnx/taste-skill`).
 
 ---
 

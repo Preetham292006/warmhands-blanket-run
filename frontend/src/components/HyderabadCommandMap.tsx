@@ -3,12 +3,13 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { DispatchRecord, HostelHub, Shelter } from "@/lib/api";
+import { DispatchRecord, HostelHub, OutreachSighting, Shelter } from "@/lib/api";
 
 interface HyderabadCommandMapProps {
   shelters: Shelter[];
   hostelHubs: HostelHub[];
   dispatches: DispatchRecord[];
+  outreach?: OutreachSighting[];
   selectedShelterId?: string | null;
   onSelectShelter?: (shelterId: string) => void;
 }
@@ -17,6 +18,7 @@ export default function HyderabadCommandMap({
   shelters,
   hostelHubs,
   dispatches,
+  outreach = [],
   selectedShelterId,
   onSelectShelter,
 }: HyderabadCommandMapProps) {
@@ -184,7 +186,45 @@ export default function HyderabadCommandMap({
         )
         .addTo(group);
     });
-  }, [shelters, hostelHubs, dispatches, onSelectShelter]);
+
+    // Pulsing amber Street Outreach Rescue pins
+    outreach
+      .filter((o) => o.status !== "HELPED")
+      .forEach((o) => {
+        L.circleMarker([o.lat, o.lng], {
+          radius: 15,
+          color: "#F59E0B",
+          weight: 1.5,
+          opacity: 0.65,
+          fillColor: "#F59E0B",
+          fillOpacity: 0.22,
+        }).addTo(group);
+
+        L.circleMarker([o.lat, o.lng], {
+          radius: 7.5,
+          color: "#FFFFFF",
+          weight: 2,
+          fillColor: "#F59E0B",
+          fillOpacity: 0.96,
+        })
+          .bindPopup(
+            `<div style="font-family:var(--font-sans),sans-serif;font-size:13px;min-width:210px;padding:2px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+                <strong style="color:#0F172A;font-size:13px;">Street Help Needed</strong>
+                <span style="font-size:11px;padding:2px 8px;border-radius:999px;background:#FEF3C7;color:#92400E;font-weight:600;">${o.vulnerability.toUpperCase()}</span>
+              </div>
+              <div style="color:#475569;font-size:12px;line-height:1.5;margin-bottom:8px;">
+                <strong>${o.landmark}</strong><br/>
+                ${o.peopleCount} people &middot; ~${o.etaMins} min scooter ETA from ${o.nearestShelterName}
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <a href="${o.mapsUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:5px 10px;border-radius:999px;background:#059669;color:#FFFFFF;font-size:11px;font-weight:600;text-decoration:none;">Google Maps Directions</a>
+              </div>
+            </div>`
+          )
+          .addTo(group);
+      });
+  }, [shelters, hostelHubs, dispatches, outreach, onSelectShelter]);
 
   useEffect(() => {
     if (!selectedShelterId || !mapRef.current) return;

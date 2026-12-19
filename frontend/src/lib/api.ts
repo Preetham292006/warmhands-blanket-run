@@ -15,6 +15,13 @@ export interface BoundingBox {
   height: number;
 }
 
+export interface WeatherAdvisory {
+  tempC: number;
+  level: "cold" | "mild" | string;
+  isThinItemFlagged: boolean;
+  message: string;
+}
+
 export interface Pledge {
   pledgeId: string;
   donorName: string;
@@ -38,6 +45,7 @@ export interface Pledge {
   recommendedShelterId: string;
   recommendedShelter: string;
   status: string;
+  weatherAdvisory?: WeatherAdvisory;
   createdAt: string;
 }
 
@@ -148,9 +156,82 @@ export interface DispatchRecord {
   status?: string;
   deliveryStatus: string;
   snsMessageId: string;
+  claimExpiresAt?: string;
+  escalationAttempt?: number;
+  lastEscalatedAt?: string;
   timestamp: string;
   clockIst: string;
   decisionExplanation?: DecisionExplanation;
+}
+
+export interface ElderlineInfo {
+  number: string;
+  label: string;
+  hours: string;
+  activeNow: boolean;
+}
+
+export interface OutreachSighting {
+  dispatchId: string;
+  outreachId: string;
+  recordType: string;
+  lat: number;
+  lng: number;
+  landmark: string;
+  peopleCount: number;
+  vulnerability: "elderly" | "children" | "family" | "solo" | string;
+  itemsNeeded: string[];
+  note: string;
+  status: "ACTIVE" | "DISPATCHED" | "HELPED" | string;
+  responderName: string;
+  nearestShelterId: string;
+  nearestShelterName: string;
+  distanceKm: number;
+  etaMins: number;
+  urgencyScore: number;
+  mapsUrl: string;
+  elderline?: ElderlineInfo;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VoiceBriefResult {
+  supported: boolean;
+  voiceId?: string;
+  engine?: string;
+  languageCode?: string;
+  cached?: boolean;
+  contentType?: string;
+  audioBase64?: string;
+  fallbackLang?: string;
+  message?: string;
+}
+
+export interface TranslateResult {
+  translatedText: string;
+  sourceLang: string;
+  targetLang: "te" | "hi" | "en" | string;
+  engine: string;
+  region: string;
+  cached?: boolean;
+}
+
+export interface EscalationResult {
+  status: string;
+  reason: string;
+  message: string;
+  dispatch: DispatchRecord;
+  audit: DispatchRecord;
+  snsMessageId: string;
+  voiceSummaryEn: string;
+  voiceSummaryHi: string;
+}
+
+export interface SubscribeResult {
+  status: string;
+  email: string;
+  subscriptionArn: string;
+  message: string;
 }
 
 export interface QueueHealth {
@@ -167,6 +248,7 @@ export interface QueueHealth {
   lastAsyncSnsMessageId: string;
   lastProcessedAt: string;
   processedCount: number;
+  telegramConfigured?: boolean;
 }
 
 export interface HandoffInfo {
@@ -208,6 +290,7 @@ export interface DashboardData {
   shelters: Shelter[];
   dispatches: DispatchRecord[];
   auditLogs: DispatchRecord[];
+  outreach?: OutreachSighting[];
 }
 
 export interface UploadUrlResponse {
@@ -239,6 +322,7 @@ export interface CreatePledgeResult {
   boundingBoxes?: BoundingBox[];
   originalPledgeId?: string;
   photoHash?: string;
+  weatherAdvisory?: WeatherAdvisory;
 }
 
 export interface ClaimBatchPayload {
@@ -387,6 +471,7 @@ export async function createPledge(
     boundingBoxes: data.boundingBoxes,
     originalPledgeId: data.originalPledgeId,
     photoHash: data.photoHash,
+    weatherAdvisory: data.weatherAdvisory as WeatherAdvisory | undefined,
   };
 }
 
@@ -548,7 +633,7 @@ export async function confirmHandoff(payload: {
 export async function resetDemoState(): Promise<{
   status: string;
   message: string;
-  counts: { shelters: number; pledges: number; dispatches: number };
+  counts: { shelters: number; pledges: number; dispatches: number; outreach?: number };
 }> {
   const base = assertApiUrl();
   const res = await fetch(`${base}/reset`, {
@@ -560,4 +645,128 @@ export async function resetDemoState(): Promise<{
     throw new Error(data.message || `Reset failed (${res.status})`);
   }
   return data;
+}
+
+export async function fetchOutreach(): Promise<{
+  sightings: OutreachSighting[];
+  weather: WeatherData;
+}> {
+  const base = assertApiUrl();
+  const res = await fetch(`${base}/outreach`, { cache: "no-store" });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.message || `Outreach fetch failed (${res.status})`);
+  }
+  return data as { sightings: OutreachSighting[]; weather: WeatherData };
+}
+
+export async function createOutreachSighting(payload: {
+  lat: number;
+  lng: number;
+  landmark: string;
+  peopleCount: number;
+  vulnerability: "elderly" | "children" | "family" | "solo";
+  itemsNeeded: string[];
+  note?: string;
+}): Promise<{ sighting: OutreachSighting }> {
+  const base = assertApiUrl();
+  const res = await fetch(`${base}/outreach`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.message || `Failed to pin location (${res.status})`);
+  }
+  return data as { sighting: OutreachSighting };
+}
+
+export async function assignOutreachSighting(
+  outreachId: string,
+  payload: { responderName: string; status: "DISPATCHED" | "HELPED" }
+): Promise<{ sighting: OutreachSighting; mapsUrl: string }> {
+  const base = assertApiUrl();
+  const res = await fetch(
+    `${base}/outreach/${encodeURIComponent(outreachId)}/assign`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }
+  );
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.message || `Assign failed (${res.status})`);
+  }
+  return data as { sighting: OutreachSighting; mapsUrl: string };
+}
+
+export async function synthesizeVoiceBrief(
+  text: string,
+  lang: "hi" | "en" | "te"
+): Promise<VoiceBriefResult> {
+  const base = assertApiUrl();
+  const res = await fetch(`${base}/voice-brief`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, lang }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.message || `Voice brief failed (${res.status})`);
+  }
+  return data as VoiceBriefResult;
+}
+
+export async function translateText(
+  text: string,
+  targetLang: "te" | "hi" | "en"
+): Promise<TranslateResult> {
+  const base = assertApiUrl();
+  const res = await fetch(`${base}/translate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, targetLang }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.message || `Translation failed (${res.status})`);
+  }
+  return data as TranslateResult;
+}
+
+export async function simulateDispatchTimeout(
+  dispatchId: string
+): Promise<EscalationResult> {
+  const base = assertApiUrl();
+  const res = await fetch(
+    `${base}/dispatches/${encodeURIComponent(dispatchId)}/simulate-timeout`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    }
+  );
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.message || `Timeout simulation failed (${res.status})`);
+  }
+  return data as EscalationResult;
+}
+
+export async function subscribeEmailAlerts(
+  email: string
+): Promise<SubscribeResult> {
+  const base = assertApiUrl();
+  const res = await fetch(`${base}/alerts/subscribe`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.message || `Subscription failed (${res.status})`);
+  }
+  return data as SubscribeResult;
 }

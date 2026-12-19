@@ -18,5 +18,7 @@
   "sqsDlqUrl": "https://sqs.ap-south-1.amazonaws.com/677132534042/warmhands-dispatch-dlq",
   "sqsDlqArn": "arn:aws:sqs:ap-south-1:677132534042:warmhands-dispatch-dlq",
   "workerRoleArn": "arn:aws:iam::677132534042:role/WarmHands-Worker-Role",
-  "workerLambdaArn": "arn:aws:lambda:ap-south-1:677132534042:function:warmhands-dispatch-worker"
+  "workerLambdaArn": "arn:aws:lambda:ap-south-1:677132534042:function:warmhands-dispatch-worker",
+  "escalationRuleName": "warmhands-escalation-sweep",
+  "escalationRuleArn": "arn:aws:events:ap-south-1:677132534042:rule/warmhands-escalation-sweep"
 }

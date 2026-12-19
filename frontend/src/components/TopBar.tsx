@@ -22,6 +22,7 @@ interface TopBarProps {
 
 const NAV_ITEMS = [
   { href: "/", label: "Overview", mobileTitle: "Overview & Live Map" },
+  { href: "/outreach", label: "Spot Help", mobileTitle: "Spot Someone in the Cold" },
   {
     href: "/intake",
     label: "Donate",
@@ -34,10 +35,10 @@ const NAV_ITEMS = [
 const HOW_IT_WORKS = [
   {
     step: "1",
-    title: "See tonight's coldest shelters",
-    href: "/",
+    title: "Spot someone in the cold",
+    href: "/outreach",
     summary:
-      "Check which Hyderabad night shelters urgently need warm blankets & jackets tonight.",
+      "Pin a street location with 1 tap to calculate the closest shelter, scooter ETA, and Elderline 14567 help.",
   },
   {
     step: "2",
@@ -58,7 +59,7 @@ const HOW_IT_WORKS = [
     title: "Track & scan warden QR",
     href: "/dispatch",
     summary:
-      "Redirect deliveries during sudden emergencies and confirm drop-off in English, Telugu, or Hindi.",
+      "Hear Polly voice briefs, trigger backup escalation if a volunteer ghosts, and confirm via multilingual QR.",
   },
 ];
 
@@ -180,7 +181,7 @@ export function TopBar({
                   key={item.href}
                   href={item.href}
                   aria-current={active ? "page" : undefined}
-                  className={`relative px-3 lg:px-4 py-1.5 rounded-full text-xs lg:text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2411F] ${
+                  className={`relative px-2.5 lg:px-3.5 py-1.5 rounded-full text-xs lg:text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2411F] ${
                     active
                       ? isOverDarkHero
                         ? "text-white"

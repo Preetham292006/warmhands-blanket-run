@@ -737,6 +737,28 @@ export default function DonateIntakePage() {
                       </div>
                     )}
 
+                    {/* Live Anti-Thin-Shawl Weather Advisory */}
+                    {(result.weatherAdvisory ||
+                      result.pledge?.weatherAdvisory) && (
+                      <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] p-3.5 text-xs text-slate-700 flex items-start gap-2.5">
+                        <Sparkles className="w-4 h-4 text-[#C2411F] shrink-0 mt-0.5" />
+                        <div>
+                          <div className="font-semibold text-slate-900">
+                            Weather Triage Advisory (
+                            {(result.weatherAdvisory ||
+                              result.pledge?.weatherAdvisory)?.tempC}
+                            °C tonight)
+                          </div>
+                          <div className="mt-0.5 leading-relaxed">
+                            {
+                              (result.weatherAdvisory ||
+                                result.pledge?.weatherAdvisory)?.message
+                            }
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
                     {/* Re-test duplicate helper when photo was approved */}
                     {isApproved && selectedFile && (
                       <div className="rounded-xl bg-amber-50/70 border border-amber-200 p-3.5 text-xs text-amber-900">

@@ -41,6 +41,7 @@ def deploy_amplify() -> str:
     amplify = boto3.client("amplify", region_name=REGION)
 
     custom_rules = [
+        {"source": "/outreach", "target": "/outreach/index.html", "status": "200"},
         {"source": "/intake", "target": "/intake/index.html", "status": "200"},
         {"source": "/race-lab", "target": "/race-lab/index.html", "status": "200"},
         {"source": "/dispatch", "target": "/dispatch/index.html", "status": "200"},

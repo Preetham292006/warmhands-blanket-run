@@ -1,9 +1,11 @@
-"""WarmHands (Blanket Run) v2.5 SQS Dispatch Worker Lambda."""
+"""WarmHands (Blanket Run) v5.0 SQS Dispatch Worker Lambda."""
 
 from __future__ import annotations
 
 import json
 import os
+import urllib.error
+import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -14,6 +16,8 @@ REGION = os.environ.get("AWS_REGION_NAME", "ap-south-1")
 DISPATCHES_TABLE = os.environ.get("DISPATCHES_TABLE", "WarmHands-Dispatches")
 AUDIT_TABLE = os.environ.get("AUDIT_TABLE", "WarmHands-Audit")
 SNS_TOPIC_ARN = os.environ.get("SNS_TOPIC_ARN", "")
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -28,8 +32,53 @@ def now_ist_iso() -> str:
     return datetime.now(IST).isoformat(timespec="milliseconds")
 
 
+def maybe_send_telegram(subject: str, sns_payload: dict[str, Any]) -> None:
+    """Send optional Telegram Bot notification when env vars are set; never raise into SQS retry."""
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        return
+
+    event_name = str(sns_payload.get("event", "WARMHANDS_ALERT"))
+    landmark = (
+        sns_payload.get("landmark")
+        or sns_payload.get("recommendedShelter")
+        or sns_payload.get("shelterName")
+        or sns_payload.get("route")
+        or "Hyderabad"
+    )
+    qty = sns_payload.get("quantity") or sns_payload.get("peopleCount") or ""
+    maps_url = str(sns_payload.get("mapsUrl", "")).strip()
+
+    lines = [f"🧣 WarmHands Alert: {subject}", f"• Event: {event_name}", f"• Location: {landmark}"]
+    if qty != "":
+        lines.append(f"• Count: {qty}")
+    if maps_url:
+        lines.append(f"• Map: {maps_url}")
+
+    text = "\n".join(lines)[:3800]
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+    req_data = json.dumps(
+        {
+            "chat_id": TELEGRAM_CHAT_ID,
+            "text": text,
+            "disable_web_page_preview": True,
+        }
+    ).encode("utf-8")
+
+    try:
+        req = urllib.request.Request(
+            url,
+            data=req_data,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            resp.read()
+    except (urllib.error.URLError, TimeoutError, Exception) as exc:
+        print(f"Optional Telegram hook skipped/error (non-fatal): {exc}")
+
+
 def process_record(record: dict[str, Any]) -> None:
-    """Process a single SQS dispatch event, publish to SNS, and write back MessageId."""
+    """Process a single SQS dispatch/outreach event, publish to SNS, and write back MessageId."""
     body = json.loads(record.get("body", "{}"))
 
     if body.get("simulateFailure"):
@@ -50,7 +99,10 @@ def process_record(record: dict[str, Any]) -> None:
     real_sns_id = str(sns_resp.get("MessageId", ""))
     ts = now_ist_iso()
 
-    if dispatch_id:
+    # Optional non-blocking Telegram webhook push when env vars are set
+    maybe_send_telegram(subject, sns_payload)
+
+    if dispatch_id and not dispatch_id.startswith("outreach#"):
         try:
             dispatches_table.update_item(
                 Key={"dispatchId": dispatch_id},

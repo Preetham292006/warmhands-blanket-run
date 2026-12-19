@@ -29,6 +29,7 @@ WORKER_ROLE_NAME = "WarmHands-Worker-Role"
 LAMBDA_NAME = "warmhands-api"
 WORKER_LAMBDA_NAME = "warmhands-dispatch-worker"
 API_NAME = "warmhands-http-api"
+ESCALATION_RULE_NAME = "warmhands-escalation-sweep"
 
 
 def ensure_s3_bucket(s3_client: boto3.client) -> str:
@@ -208,10 +209,20 @@ def ensure_iam_role(
                 "Resource": table_arns,
             },
             {
-                "Sid": "SNSPublishAlerts",
+                "Sid": "SNSPublishAndSubscribeAlerts",
                 "Effect": "Allow",
-                "Action": ["sns:Publish"],
+                "Action": ["sns:Publish", "sns:Subscribe"],
                 "Resource": sns_topic_arn,
+            },
+            {
+                "Sid": "PollyAndTranslateAccess",
+                "Effect": "Allow",
+                "Action": [
+                    "polly:SynthesizeSpeech",
+                    "translate:TranslateText",
+                    "comprehend:DetectDominantLanguage",
+                ],
+                "Resource": "*",
             },
             {
                 "Sid": "SQSDispatchQueueAccess",
@@ -296,10 +307,20 @@ def ensure_worker_iam_role(
                 "Resource": main_queue_arn,
             },
             {
-                "Sid": "SNSPublishAlerts",
+                "Sid": "SNSPublishAndSubscribeAlerts",
                 "Effect": "Allow",
-                "Action": ["sns:Publish"],
+                "Action": ["sns:Publish", "sns:Subscribe"],
                 "Resource": sns_topic_arn,
+            },
+            {
+                "Sid": "PollyAndTranslateAccess",
+                "Effect": "Allow",
+                "Action": [
+                    "polly:SynthesizeSpeech",
+                    "translate:TranslateText",
+                    "comprehend:DetectDominantLanguage",
+                ],
+                "Resource": "*",
             },
             {
                 "Sid": "DynamoDBDispatchesAuditReadWrite",
@@ -343,6 +364,7 @@ def ensure_lambda(
     sqs_queue_url: str,
     sqs_dlq_url: str,
     lambda_file: Path,
+    telegram_configured: bool = False,
 ) -> str:
     """Create or update the Python 3.12 API Lambda function."""
     zip_bytes = build_single_file_zip(lambda_file, "lambda_function.py")
@@ -374,6 +396,7 @@ def ensure_lambda(
         "SQS_DLQ_URL": sqs_dlq_url,
         "WORKER_LAMBDA_NAME": WORKER_LAMBDA_NAME,
         "HANDOFF_SECRET": handoff_secret,
+        "TELEGRAM_CONFIGURED": "true" if telegram_configured else "false",
     }
 
     if fn_exists:
@@ -426,14 +449,24 @@ def ensure_worker_lambda(
     sns_topic_arn: str,
     main_queue_arn: str,
     worker_file: Path,
-) -> str:
+) -> tuple[str, bool]:
     """Create or update SQS worker Lambda and wire Event Source Mapping."""
     zip_bytes = build_single_file_zip(worker_file, "worker_lambda.py")
+    # Preserve existing optional TELEGRAM_* env vars if already configured out-of-band
+    existing_worker_env: dict[str, str] = {}
+    try:
+        wcfg = lambda_client.get_function_configuration(FunctionName=WORKER_LAMBDA_NAME)
+        existing_worker_env = wcfg.get("Environment", {}).get("Variables", {}) or {}
+    except lambda_client.exceptions.ResourceNotFoundException:
+        existing_worker_env = {}
+
     env_vars = {
         "AWS_REGION_NAME": REGION,
         "DISPATCHES_TABLE": DISPATCHES_TABLE,
         "AUDIT_TABLE": AUDIT_TABLE,
         "SNS_TOPIC_ARN": sns_topic_arn,
+        "TELEGRAM_BOT_TOKEN": existing_worker_env.get("TELEGRAM_BOT_TOKEN", ""),
+        "TELEGRAM_CHAT_ID": existing_worker_env.get("TELEGRAM_CHAT_ID", ""),
     }
 
     try:
@@ -502,7 +535,9 @@ def ensure_worker_lambda(
         )
         print(f"Created SQS Event Source Mapping: {esm['UUID']}")
 
-    return worker_arn
+    return worker_arn, bool(
+        env_vars["TELEGRAM_BOT_TOKEN"] and env_vars["TELEGRAM_CHAT_ID"]
+    )
 
 
 def ensure_http_api(
@@ -561,12 +596,19 @@ def ensure_http_api(
         "POST /pledges",
         "POST /claims",
         "POST /dispatches/action",
+        "POST /dispatches/{id}/simulate-timeout",
         "POST /reset",
         "POST /stress-test",
         "POST /queue-test-dlq",
         "POST /queue-purge",
         "POST /handoff/confirm",
+        "POST /outreach",
+        "POST /outreach/{id}/assign",
+        "POST /voice-brief",
+        "POST /translate",
+        "POST /alerts/subscribe",
         "GET /dashboard",
+        "GET /outreach",
         "GET /audit/verify",
         "GET /queue-health",
         "GET /handoff",
@@ -610,6 +652,43 @@ def ensure_http_api(
     return api_id, api_endpoint
 
 
+def ensure_eventbridge_sweep(
+    events_client: boto3.client,
+    lambda_client: boto3.client,
+    lambda_arn: str,
+) -> str:
+    """Ensure enabled 5-minute EventBridge scheduled rule for ghost-volunteer claim expiration sweep."""
+    rule_resp = events_client.put_rule(
+        Name=ESCALATION_RULE_NAME,
+        ScheduleExpression="rate(5 minutes)",
+        State="ENABLED",
+        Description="WarmHands 5-minute sweep releasing expired CLAIMED volunteer pickups",
+    )
+    rule_arn = rule_resp["RuleArn"]
+    events_client.put_targets(
+        Rule=ESCALATION_RULE_NAME,
+        Targets=[
+            {
+                "Id": "WarmHandsEscalationSweepTarget",
+                "Arn": lambda_arn,
+                "Input": json.dumps({"source": "warmhands.escalation.sweep"}),
+            }
+        ],
+    )
+    try:
+        lambda_client.add_permission(
+            FunctionName=LAMBDA_NAME,
+            StatementId="AllowEventBridgeEscalationSweep",
+            Action="lambda:InvokeFunction",
+            Principal="events.amazonaws.com",
+            SourceArn=rule_arn,
+        )
+    except lambda_client.exceptions.ResourceConflictException:
+        pass
+    print(f"EventBridge 5-min sweep rule ready (ENABLED): {rule_arn}")
+    return rule_arn
+
+
 def provision_all() -> dict[str, str]:
     """Provision all AWS resources and write outputs JSON + frontend/.env.local."""
     session = boto3.Session(region_name=REGION)
@@ -620,6 +699,7 @@ def provision_all() -> dict[str, str]:
     iam_client = session.client("iam")
     lambda_client = session.client("lambda")
     apigw_client = session.client("apigatewayv2")
+    events_client = session.client("events")
 
     bucket = ensure_s3_bucket(s3_client)
     pledges_arn = ensure_dynamodb_table(ddb_client, PLEDGES_TABLE, "pledgeId")
@@ -646,13 +726,20 @@ def provision_all() -> dict[str, str]:
     lambda_file = backend_dir / "lambda_function.py"
     worker_file = backend_dir / "worker_lambda.py"
 
-    worker_arn = ensure_worker_lambda(
+    worker_arn, tg_configured = ensure_worker_lambda(
         lambda_client, worker_role_arn, sns_topic_arn, q_arn, worker_file
     )
     lambda_arn = ensure_lambda(
-        lambda_client, role_arn, sns_topic_arn, q_url, dlq_url, lambda_file
+        lambda_client,
+        role_arn,
+        sns_topic_arn,
+        q_url,
+        dlq_url,
+        lambda_file,
+        telegram_configured=tg_configured,
     )
     api_id, api_endpoint = ensure_http_api(apigw_client, lambda_client, lambda_arn)
+    escalation_rule_arn = ensure_eventbridge_sweep(events_client, lambda_client, lambda_arn)
 
     outputs_path = backend_dir / "deploy_outputs.json"
     existing_out = {}
@@ -679,6 +766,8 @@ def provision_all() -> dict[str, str]:
         "workerLambdaArn": worker_arn,
         "apiId": api_id,
         "apiUrl": api_endpoint,
+        "escalationRuleName": ESCALATION_RULE_NAME,
+        "escalationRuleArn": escalation_rule_arn,
     }
 
     outputs_path.write_text(json.dumps(outputs, indent=2), encoding="utf-8")
