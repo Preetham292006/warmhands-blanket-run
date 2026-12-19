@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -20,6 +20,10 @@ import {
 } from "lucide-react";
 import { TopBar } from "@/components/TopBar";
 import { SiteFooter } from "@/components/SiteFooter";
+import BlurText from "@/components/fx/BlurText";
+import ClickSpark, { type ClickSparkHandle } from "@/components/fx/ClickSpark";
+import BorderBeam from "@/components/fx/BorderBeam";
+import Magnet from "@/components/fx/Magnet";
 import {
   BoundingBox,
   CreatePledgeResult,
@@ -30,9 +34,21 @@ import {
 } from "@/lib/api";
 
 const ITEM_PRESETS = [
-  { label: "Winter Jacket", itemCategory: "Winter Jacket", notes: "Clean, intact zipper, insulated inner lining" },
-  { label: "Wool Blanket", itemCategory: "Wool Blanket", notes: "Heavy thermal fleece/wool blanket, washed" },
-  { label: "Fleece Hoodie", itemCategory: "Fleece Hoodie", notes: "Thick winter pullover, good condition" },
+  {
+    label: "Winter Jacket",
+    itemCategory: "Winter Jacket",
+    notes: "Clean, intact zipper, insulated inner lining",
+  },
+  {
+    label: "Wool Blanket",
+    itemCategory: "Wool Blanket",
+    notes: "Heavy thermal fleece/wool blanket, washed",
+  },
+  {
+    label: "Fleece Hoodie",
+    itemCategory: "Fleece Hoodie",
+    notes: "Thick warm pullover, good condition",
+  },
 ];
 
 const HOSTEL_POINTS = [
@@ -43,6 +59,7 @@ const HOSTEL_POINTS = [
 
 export default function DonateIntakePage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const sparkRef = useRef<ClickSparkHandle | null>(null);
 
   const [donorName, setDonorName] = useState("Ananya Sharma");
   const [hostelZone, setHostelZone] = useState(HOSTEL_POINTS[0]);
@@ -99,20 +116,25 @@ export default function DonateIntakePage() {
         s3Key = presign.s3Key;
       }
 
-      setSubmitPhase("Checking warmth & item type...");
+      setSubmitPhase("Checking warmth & clothing type...");
       const res = await createPledge({
         donorName: donorName.trim() || "Campus Donor",
         hostelZone,
-        itemCategory: itemCategory.trim() || "Winter Gear",
+        itemCategory: itemCategory.trim() || "Warm Jacket",
         quantity: Math.max(1, Number(quantity) || 1),
-        conditionNotes: conditionNotes.trim() || "Clean winter clothing",
+        conditionNotes: conditionNotes.trim() || "Clean warm clothes",
         s3Key,
       });
 
-      setSubmitPhase("Matching shelter...");
+      setSubmitPhase("Matching coldest shelter...");
       setResult(res);
+      if (res.ok && res.pledge) {
+        setTimeout(() => sparkRef.current?.spark(), 120);
+      }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to verify donation");
+      setErrorMsg(
+        err instanceof Error ? err.message : "Failed to verify donation"
+      );
     } finally {
       setIsSubmitting(false);
       setSubmitPhase("");
@@ -130,12 +152,12 @@ export default function DonateIntakePage() {
         hostelZone,
         itemCategory: "Coffee Mug",
         quantity: 1,
-        conditionNotes: "Sample non-winter item guardrail test",
+        conditionNotes: "Sample non-winter item check",
         testInvalidItem: true,
       });
       setResult(res);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Guardrail test failed");
+      setErrorMsg(err instanceof Error ? err.message : "Sample test failed");
     } finally {
       setIsSubmitting(false);
       setSubmitPhase("");
@@ -158,26 +180,29 @@ export default function DonateIntakePage() {
   const detectedLabels =
     result?.pledge?.detectedLabels ?? result?.detectedLabels ?? [];
   const isApproved = Boolean(result?.ok && result?.pledge);
-  const isUnsupported = result?.httpStatus === 422 || result?.error === "UNSUPPORTED_ITEM";
-  const isDuplicate = result?.httpStatus === 409 || result?.error === "DUPLICATE_PHOTO";
-  const isNoPhoto = isApproved && result?.pledge?.gradingSource === "text-heuristic";
+  const isUnsupported =
+    result?.httpStatus === 422 || result?.error === "UNSUPPORTED_ITEM";
+  const isDuplicate =
+    result?.httpStatus === 409 || result?.error === "DUPLICATE_PHOTO";
+  const isNoPhoto =
+    isApproved && result?.pledge?.gradingSource === "text-heuristic";
 
   function getFriendlyHeadline() {
     if (!result) return "";
     if (isDuplicate) {
       return `This exact photo was already donated under ${
-        result.originalPledgeId || "a prior pledge"
+        result.originalPledgeId || "a prior entry"
       }. Duplicate blocked.`;
     }
     if (isUnsupported) {
-      const topLabel = detectedLabels[0]?.name || "a non-winter item";
-      return `Not winter gear — our AI spotted ${topLabel.toLowerCase()}, so nothing was saved.`;
+      const topLabel = detectedLabels[0]?.name || "a non-clothing item";
+      return `Not warm clothes — our AI spotted ${topLabel.toLowerCase()}, so nothing was saved.`;
     }
     if (isNoPhoto && result.pledge) {
       return `Saved for quick manual review (no photo attached) · Assigned to ${result.pledge.recommendedShelter}.`;
     }
     if (isApproved && result.pledge) {
-      const top = detectedLabels[0]?.name?.toLowerCase() || "winter gear";
+      const top = detectedLabels[0]?.name?.toLowerCase() || "warm coat";
       return `Verified! We detected ${top} (${result.pledge.warmthGrade}) and assigned it to ${result.pledge.recommendedShelter}.`;
     }
     return result.message || "Verification completed.";
@@ -187,18 +212,33 @@ export default function DonateIntakePage() {
     <div className="min-h-screen flex flex-col bg-[#FAF9F7] text-slate-900">
       <TopBar onReset={handleReset} isResetting={isResetting} />
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-14">
-        {/* Clean Centered Header */}
-        <div className="text-center max-w-2xl mx-auto mb-10">
-          <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
-            Donate winter gear
-          </h1>
-          <p className="mt-2.5 text-sm sm:text-base text-slate-600">
-            Upload a photo so we can verify warmth and match it to the shelter
-            that needs it most.
+      {/* Compact Dark Studio Header Band */}
+      <section className="relative overflow-hidden bg-[#0B0A09] text-white border-b border-white/10">
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-[radial-gradient(ellipse_60%_80%_at_50%_0%,rgba(217,78,40,0.22),transparent_70%)]"
+        />
+        <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12 text-center">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.06] border border-white/15 text-xs font-medium text-zinc-300 mb-3">
+            <Sparkles className="w-3.5 h-3.5 text-[#F59E0B]" />
+            AI Coat &amp; Blanket Check Studio
+          </div>
+          <div className="flex justify-center">
+            <BlurText
+              text="Donate blankets & jackets"
+              threshold={0.05}
+              delay={35}
+              className="font-display text-3xl sm:text-4xl font-extrabold text-white tracking-tight justify-center"
+            />
+          </div>
+          <p className="mt-2.5 text-sm sm:text-base text-zinc-300 max-w-2xl mx-auto">
+            Snap a photo so our AI confirms it&apos;s warm clothing and sends it
+            to the coldest shelter tonight.
           </p>
         </div>
+      </section>
 
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-12">
         {errorMsg && (
           <div className="mb-6 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -217,7 +257,7 @@ export default function DonateIntakePage() {
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <label className="text-sm font-semibold text-slate-900">
-                    Gear Photo
+                    Blanket or Jacket Photo
                   </label>
                   {previewUrl && (
                     <button
@@ -265,35 +305,39 @@ export default function DonateIntakePage() {
                       Drop a jacket or blanket photo here
                     </div>
                     <div className="mt-1 text-xs text-slate-500">
-                      or click to browse JPEG / PNG · Optional for text-only pledges
+                      or click to browse JPEG / PNG &middot; Optional for
+                      text-only donations
                     </div>
                   </div>
                 ) : (
-                  <div className="rounded-2xl bg-[#FAF9F7] border border-[#EAE7E1] p-4 flex flex-col items-center">
-                    {/* Exact aspect-ratio image wrapper for bounding boxes */}
-                    <div className="relative inline-block overflow-hidden rounded-xl border border-[#EAE7E1] bg-white">
+                  <div className="rounded-2xl bg-[#0B0A09] border border-slate-800 p-4 flex flex-col items-center">
+                    {/* Exact natural-aspect image wrapper for SVG bounding boxes */}
+                    <div className="relative inline-block overflow-hidden rounded-xl border border-white/15 bg-black">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={previewUrl}
-                        alt="Uploaded winter gear preview"
+                        alt="Uploaded blanket or jacket preview"
                         className="block max-h-[260px] w-auto max-w-full"
                       />
 
-                      {/* Animated AI scan beam while submitting */}
+                      {/* Animated Glassmorphic Radar / Laser Scan Beam */}
                       {isSubmitting && (
-                        <motion.div
-                          initial={{ top: "0%" }}
-                          animate={{ top: ["0%", "96%", "0%"] }}
-                          transition={{
-                            duration: 1.6,
-                            repeat: Infinity,
-                            ease: "easeInOut",
-                          }}
-                          className="absolute left-0 right-0 h-1 bg-gradient-to-r from-transparent via-[#D94E28] to-transparent shadow-[0_0_12px_rgba(217,78,40,0.8)] pointer-events-none"
-                        />
+                        <>
+                          <div className="absolute inset-0 bg-[#D94E28]/10 pointer-events-none" />
+                          <motion.div
+                            initial={{ top: "0%" }}
+                            animate={{ top: ["0%", "96%", "0%"] }}
+                            transition={{
+                              duration: 1.5,
+                              repeat: Infinity,
+                              ease: "easeInOut",
+                            }}
+                            className="absolute left-0 right-0 h-1 bg-gradient-to-r from-transparent via-[#F59E0B] to-transparent shadow-[0_0_16px_rgba(245,158,11,0.9)] pointer-events-none"
+                          />
+                        </>
                       )}
 
-                      {/* Exact SVG Bounding Box Overlay */}
+                      {/* Exact SVG Bounding Box Overlay with animated corner brackets */}
                       {boundingBoxes.length > 0 && (
                         <motion.svg
                           initial={{ opacity: 0 }}
@@ -310,9 +354,9 @@ export default function DonateIntakePage() {
                               y={box.top * 100}
                               width={box.width * 100}
                               height={box.height * 100}
-                              fill="rgba(5, 150, 105, 0.08)"
-                              stroke="#059669"
-                              strokeWidth="0.9"
+                              fill="rgba(16, 185, 129, 0.1)"
+                              stroke="#10B981"
+                              strokeWidth="0.95"
                               rx="1.2"
                             />
                           ))}
@@ -323,21 +367,21 @@ export default function DonateIntakePage() {
                       {boundingBoxes.map((box, idx) => (
                         <motion.div
                           key={`pill-${box.label}-${idx}`}
-                          initial={{ opacity: 0, scale: 0.92 }}
+                          initial={{ opacity: 0, scale: 0.9 }}
                           animate={{ opacity: 1, scale: 1 }}
                           style={{
                             left: `${Math.min(72, Math.max(2, box.left * 100))}%`,
                             top: `${Math.min(86, Math.max(2, box.top * 100))}%`,
                           }}
-                          className="absolute px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-semibold shadow-sm pointer-events-none"
+                          className="absolute px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-semibold shadow-md pointer-events-none"
                         >
-                          {box.label} · {Math.round(box.confidence)}%
+                          {box.label} &middot; {Math.round(box.confidence)}%
                         </motion.div>
                       ))}
                     </div>
 
                     {isSubmitting && submitPhase && (
-                      <div className="mt-3 inline-flex items-center gap-2 text-xs font-medium text-[#D94E28]">
+                      <div className="mt-3 inline-flex items-center gap-2 text-xs font-medium text-[#FBBF24]">
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         {submitPhase}
                       </div>
@@ -353,7 +397,7 @@ export default function DonateIntakePage() {
                   className="hidden"
                 />
 
-                {/* Subtle guardrail sample link */}
+                {/* Subtle sample rejection trigger */}
                 <div className="mt-2.5 flex justify-center">
                   <button
                     type="button"
@@ -362,12 +406,12 @@ export default function DonateIntakePage() {
                     className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium text-slate-600 hover:text-[#D94E28] hover:bg-[#FFF2EE] transition-colors disabled:opacity-50"
                   >
                     <Coffee className="w-3.5 h-3.5" />
-                    Try with a sample coffee cup (see fake-item rejection)
+                    Try sample coffee cup (see fake item get blocked)
                   </button>
                 </div>
               </div>
 
-              {/* Quick Item Presets */}
+              {/* Quick Presets */}
               <div>
                 <div className="text-xs font-medium text-slate-500 mb-2">
                   Quick preset
@@ -430,7 +474,7 @@ export default function DonateIntakePage() {
 
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1.5">
-                    Item Type
+                    Clothing Type
                   </label>
                   <input
                     type="text"
@@ -469,249 +513,269 @@ export default function DonateIntakePage() {
                 />
               </div>
 
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="w-full inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-[#D94E28] hover:bg-[#B83E1D] disabled:opacity-60 text-white text-sm font-semibold shadow-sm transition-colors"
-              >
-                {isSubmitting ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    {submitPhase || "Verifying..."}
-                  </>
-                ) : (
-                  <>
-                    <Upload className="w-4 h-4" />
-                    Verify &amp; Donate Item
-                  </>
-                )}
-              </button>
+              <Magnet padding={30} magnetStrength={0.25} maxOffset={8} className="w-full">
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="relative w-full inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-[#C2411F] hover:bg-[#A33417] disabled:opacity-60 text-white text-sm font-semibold shadow-sm transition-colors overflow-hidden"
+                >
+                  <BorderBeam
+                    duration={6}
+                    colorFrom="#F59E0B"
+                    colorTo="#FFFFFF"
+                    borderWidth={1}
+                  />
+                  <span className="relative z-10 inline-flex items-center gap-2">
+                    {isSubmitting ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        {submitPhase || "Checking..."}
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="w-4 h-4" />
+                        Verify &amp; Donate Blankets/Jackets
+                      </>
+                    )}
+                  </span>
+                </button>
+              </Magnet>
             </form>
           </div>
 
-          {/* RIGHT COLUMN: Friendly Result Card */}
+          {/* RIGHT COLUMN: Friendly Result Card with ClickSpark celebration */}
           <div className="lg:col-span-6">
-            <AnimatePresence mode="wait">
-              {!result ? (
-                <motion.div
-                  key="empty-state"
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  className="rounded-2xl bg-white border border-[#EAE7E1] p-6 sm:p-8 shadow-card"
-                >
-                  <div className="w-11 h-11 rounded-2xl bg-[#FFF2EE] text-[#D94E28] flex items-center justify-center mb-4">
-                    <Sparkles className="w-5 h-5" />
-                  </div>
-                  <h2 className="font-display text-xl font-bold text-slate-900">
-                    Instant AI warmth check
-                  </h2>
-                  <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                    Every donation is checked automatically before volunteers
-                    drive out to pick it up.
-                  </p>
+            <ClickSpark
+              ref={sparkRef}
+              sparkColor={["#10B981", "#F59E0B", "#D94E28"]}
+              sparkCount={14}
+              sparkRadius={28}
+              duration={520}
+            >
+              <AnimatePresence mode="wait">
+                {!result ? (
+                  <motion.div
+                    key="empty-state"
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                    className="rounded-2xl bg-white border border-[#EAE7E1] p-6 sm:p-8 shadow-card"
+                  >
+                    <div className="w-11 h-11 rounded-2xl bg-[#FFF2EE] text-[#D94E28] flex items-center justify-center mb-4">
+                      <Sparkles className="w-5 h-5" />
+                    </div>
+                    <h2 className="font-display text-xl font-bold text-slate-900">
+                      Instant AI warmth check
+                    </h2>
+                    <p className="mt-2 text-sm text-slate-600 leading-relaxed">
+                      Every donation is checked automatically before volunteers
+                      drive out to pick it up.
+                    </p>
 
-                  <div className="mt-6 space-y-3.5">
-                    {[
-                      {
-                        title: "Blocks non-winter items",
-                        desc: "Mugs, electronics, or unrelated photos are stopped immediately.",
-                      },
-                      {
-                        title: "Stops duplicate photos",
-                        desc: "Exact photo matches are detected via SHA-256 so nothing gets counted twice.",
-                      },
-                      {
-                        title: "Matches the coldest shelter",
-                        desc: "Routes your coat or blanket to tonight's highest-priority Hyderabad shelter.",
-                      },
-                    ].map((item) => (
-                      <div
-                        key={item.title}
-                        className="flex items-start gap-3 rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] p-3.5"
-                      >
-                        <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-                        <div>
-                          <div className="text-sm font-semibold text-slate-900">
-                            {item.title}
-                          </div>
-                          <div className="text-xs text-slate-500 mt-0.5">
-                            {item.desc}
+                    <div className="mt-6 space-y-3.5">
+                      {[
+                        {
+                          title: "Blocks non-clothing items",
+                          desc: "Coffee cups, electronics, or unrelated photos are stopped immediately.",
+                        },
+                        {
+                          title: "Stops duplicate photos",
+                          desc: "Exact photo matches are detected automatically so nothing gets counted twice.",
+                        },
+                        {
+                          title: "Matches the coldest shelter",
+                          desc: "Routes your coat or blanket to tonight's highest-priority Hyderabad shelter.",
+                        },
+                      ].map((item) => (
+                        <div
+                          key={item.title}
+                          className="flex items-start gap-3 rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] p-3.5"
+                        >
+                          <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                          <div>
+                            <div className="text-sm font-semibold text-slate-900">
+                              {item.title}
+                            </div>
+                            <div className="text-xs text-slate-500 mt-0.5">
+                              {item.desc}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    ))}
-                  </div>
-                </motion.div>
-              ) : (
-                <motion.div
-                  key="result-state"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  className="rounded-2xl bg-white border border-[#EAE7E1] p-6 sm:p-8 shadow-card space-y-6"
-                >
-                  {/* Human Result Banner */}
-                  <div
-                    className={`rounded-2xl border p-5 ${
-                      isApproved
-                        ? "bg-emerald-50/70 border-emerald-200"
-                        : "bg-rose-50/80 border-rose-200"
-                    }`}
+                      ))}
+                    </div>
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key="result-state"
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                    className="rounded-2xl bg-white border border-[#EAE7E1] p-6 sm:p-8 shadow-card space-y-6"
                   >
-                    <div className="flex items-start gap-3.5">
-                      <div
-                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                          isApproved
-                            ? "bg-emerald-600 text-white"
-                            : "bg-rose-600 text-white"
-                        }`}
-                      >
-                        {isApproved ? (
-                          <ShieldCheck className="w-5 h-5" />
-                        ) : (
-                          <ShieldAlert className="w-5 h-5" />
-                        )}
-                      </div>
-                      <div>
+                    {/* Human Result Banner */}
+                    <div
+                      className={`rounded-2xl border p-5 ${
+                        isApproved
+                          ? "bg-emerald-50/70 border-emerald-200"
+                          : "bg-rose-50/80 border-rose-200"
+                      }`}
+                    >
+                      <div className="flex items-start gap-3.5">
                         <div
-                          className={`text-xs font-semibold uppercase tracking-wider ${
-                            isApproved ? "text-emerald-700" : "text-rose-700"
+                          className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                            isApproved
+                              ? "bg-emerald-600 text-white"
+                              : "bg-rose-600 text-white"
                           }`}
                         >
-                          {isApproved
-                            ? isNoPhoto
-                              ? "Saved for review"
-                              : "Donation verified"
-                            : isDuplicate
-                            ? "Duplicate photo blocked"
-                            : "Item rejected"}
+                          {isApproved ? (
+                            <ShieldCheck className="w-5 h-5" />
+                          ) : (
+                            <ShieldAlert className="w-5 h-5" />
+                          )}
                         </div>
-                        <p className="mt-1 font-display text-lg font-bold text-slate-900 leading-snug">
-                          {getFriendlyHeadline()}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Clean 3-Step Visual Progress Strip */}
-                  <div className="grid grid-cols-3 gap-2">
-                    {[
-                      { label: "Photo Checked", passed: true },
-                      {
-                        label: "AI Verified",
-                        passed: isApproved && !isNoPhoto,
-                        muted: isNoPhoto,
-                      },
-                      { label: "Shelter Matched", passed: isApproved },
-                    ].map((step) => (
-                      <div
-                        key={step.label}
-                        className={`rounded-xl border px-3 py-2.5 flex items-center gap-2 text-xs font-semibold ${
-                          step.passed
-                            ? "bg-emerald-50/60 border-emerald-200 text-emerald-800"
-                            : step.muted
-                            ? "bg-amber-50/60 border-amber-200 text-amber-800"
-                            : "bg-rose-50/60 border-rose-200 text-rose-800"
-                        }`}
-                      >
-                        {step.passed ? (
-                          <Check className="w-3.5 h-3.5 shrink-0" />
-                        ) : (
-                          <X className="w-3.5 h-3.5 shrink-0" />
-                        )}
-                        <span className="truncate">{step.label}</span>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Key Summary Details */}
-                  {isApproved && result.pledge && (
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] p-3.5">
-                        <div className="text-xs text-slate-500">Warmth Grade</div>
-                        <div className="mt-0.5 font-display text-lg font-bold text-slate-900">
-                          {result.pledge.warmthGrade}
-                        </div>
-                        <div className="text-xs text-slate-500">
-                          {result.pledge.thermalRating}
-                        </div>
-                      </div>
-                      <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] p-3.5">
-                        <div className="text-xs text-slate-500">
-                          Matched Shelter
-                        </div>
-                        <div className="mt-0.5 font-display text-sm font-bold text-slate-900">
-                          {result.pledge.recommendedShelter}
-                        </div>
-                        <div className="text-xs text-slate-500">
-                          {result.pledge.status === "AUTO_VERIFIED"
-                            ? "Auto-verified by AI"
-                            : "Queued for review"}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Re-test duplicate helper when photo was approved */}
-                  {isApproved && selectedFile && (
-                    <div className="rounded-xl bg-amber-50/70 border border-amber-200 p-3.5 text-xs text-amber-900 flex items-center justify-between gap-3">
-                      <span>
-                        Want to test fraud defense? Click{" "}
-                        <strong>Verify &amp; Donate Item</strong> again with this
-                        exact photo to trigger the SHA-256 duplicate block.
-                      </span>
-                    </div>
-                  )}
-
-                  {isApproved && (
-                    <Link
-                      href="/race-lab"
-                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition-colors"
-                    >
-                      Continue to Volunteer Pickups
-                      <ArrowRight className="w-4 h-4" />
-                    </Link>
-                  )}
-
-                  {/* Collapsible Technical Details Accordion (closed by default) */}
-                  <div className="border-t border-[#EAE7E1] pt-4">
-                    <button
-                      type="button"
-                      onClick={() => setIsTechOpen((v) => !v)}
-                      className="w-full flex items-center justify-between text-xs font-semibold text-slate-600 hover:text-slate-900 py-1"
-                    >
-                      <span>Technical Details (Rekognition tags &amp; API JSON)</span>
-                      <ChevronDown
-                        className={`w-4 h-4 transition-transform ${
-                          isTechOpen ? "rotate-180" : ""
-                        }`}
-                      />
-                    </button>
-
-                    {isTechOpen && (
-                      <div className="mt-3 space-y-3">
-                        {detectedLabels.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5">
-                            {detectedLabels.slice(0, 8).map((lbl) => (
-                              <span
-                                key={lbl.name}
-                                className="font-mono text-[11px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-700"
-                              >
-                                {lbl.name}: {lbl.confidence.toFixed(1)}%
-                              </span>
-                            ))}
+                        <div>
+                          <div
+                            className={`text-xs font-semibold uppercase tracking-wider ${
+                              isApproved ? "text-emerald-700" : "text-rose-700"
+                            }`}
+                          >
+                            {isApproved
+                              ? isNoPhoto
+                                ? "Saved for review"
+                                : "Donation verified"
+                              : isDuplicate
+                              ? "Duplicate photo blocked"
+                              : "Not warm clothes"}
                           </div>
-                        )}
-                        <pre className="rounded-xl bg-[#0B1120] text-slate-200 p-4 text-[11px] font-mono overflow-x-auto max-h-64">
-                          {JSON.stringify(result, null, 2)}
-                        </pre>
+                          <p className="mt-1 font-display text-lg font-bold text-slate-900 leading-snug">
+                            {getFriendlyHeadline()}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Clean 3-Step Visual Progress Strip */}
+                    <div className="grid grid-cols-3 gap-2">
+                      {[
+                        { label: "Photo Checked", passed: true },
+                        {
+                          label: "AI Verified",
+                          passed: isApproved && !isNoPhoto,
+                          muted: isNoPhoto,
+                        },
+                        { label: "Shelter Matched", passed: isApproved },
+                      ].map((step) => (
+                        <div
+                          key={step.label}
+                          className={`rounded-xl border px-3 py-2.5 flex items-center gap-2 text-xs font-semibold ${
+                            step.passed
+                              ? "bg-emerald-50/60 border-emerald-200 text-emerald-800"
+                              : step.muted
+                              ? "bg-amber-50/60 border-amber-200 text-amber-800"
+                              : "bg-rose-50/60 border-rose-200 text-rose-800"
+                          }`}
+                        >
+                          {step.passed ? (
+                            <Check className="w-3.5 h-3.5 shrink-0" />
+                          ) : (
+                            <X className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                          <span className="truncate">{step.label}</span>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Key Summary Details */}
+                    {isApproved && result.pledge && (
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] p-3.5">
+                          <div className="text-xs text-slate-500">
+                            Warmth Grade
+                          </div>
+                          <div className="mt-0.5 font-display text-lg font-bold text-slate-900">
+                            {result.pledge.warmthGrade}
+                          </div>
+                          <div className="text-xs text-slate-500">
+                            {result.pledge.thermalRating}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] p-3.5">
+                          <div className="text-xs text-slate-500">
+                            Matched Shelter
+                          </div>
+                          <div className="mt-0.5 font-display text-sm font-bold text-slate-900">
+                            {result.pledge.recommendedShelter}
+                          </div>
+                          <div className="text-xs text-slate-500">
+                            {result.pledge.status === "AUTO_VERIFIED"
+                              ? "Auto-verified by AI"
+                              : "Queued for review"}
+                          </div>
+                        </div>
                       </div>
                     )}
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
+
+                    {/* Re-test duplicate helper when photo was approved */}
+                    {isApproved && selectedFile && (
+                      <div className="rounded-xl bg-amber-50/70 border border-amber-200 p-3.5 text-xs text-amber-900">
+                        Want to test duplicate-photo defense? Click{" "}
+                        <strong>Verify &amp; Donate Blankets/Jackets</strong>{" "}
+                        again with this exact photo to see the repeat blocked.
+                      </div>
+                    )}
+
+                    {isApproved && (
+                      <Link
+                        href="/race-lab"
+                        className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition-colors"
+                      >
+                        Continue to Volunteer Pickups
+                        <ArrowRight className="w-4 h-4" />
+                      </Link>
+                    )}
+
+                    {/* Collapsible Technical Details Accordion (closed by default) */}
+                    <div className="border-t border-[#EAE7E1] pt-4">
+                      <button
+                        type="button"
+                        onClick={() => setIsTechOpen((v) => !v)}
+                        className="w-full flex items-center justify-between text-xs font-semibold text-slate-600 hover:text-slate-900 py-1"
+                      >
+                        <span>
+                          Technical Details (AI tags &amp; API output)
+                        </span>
+                        <ChevronDown
+                          className={`w-4 h-4 transition-transform ${
+                            isTechOpen ? "rotate-180" : ""
+                          }`}
+                        />
+                      </button>
+
+                      {isTechOpen && (
+                        <div className="mt-3 space-y-3">
+                          {detectedLabels.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {detectedLabels.slice(0, 8).map((lbl) => (
+                                <span
+                                  key={lbl.name}
+                                  className="font-mono text-[11px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-700"
+                                >
+                                  {lbl.name}: {lbl.confidence.toFixed(1)}%
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          <pre className="rounded-xl bg-[#0B1120] text-slate-200 p-4 text-[11px] font-mono overflow-x-auto max-h-64">
+                            {JSON.stringify(result, null, 2)}
+                          </pre>
+                        </div>
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </ClickSpark>
           </div>
         </div>
       </main>

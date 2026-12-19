@@ -18,6 +18,10 @@ import {
 import { TopBar } from "@/components/TopBar";
 import { SiteFooter } from "@/components/SiteFooter";
 import { RaceArena } from "@/components/RaceArena";
+import BlurText from "@/components/fx/BlurText";
+import SpotlightCard from "@/components/fx/SpotlightCard";
+import BorderBeam from "@/components/fx/BorderBeam";
+import Magnet from "@/components/fx/Magnet";
 import {
   ClaimBatchResult,
   DashboardData,
@@ -39,14 +43,14 @@ function getUrgencyBadge(shelter: Shelter) {
   }
   if (shelter.urgencyScore >= 72) {
     return {
-      label: "Critical",
+      label: "Needs help urgently",
       cls: "bg-rose-50 text-rose-700 border-rose-200",
       bar: "bg-rose-500",
     };
   }
   if (shelter.urgencyScore >= 48) {
     return {
-      label: "High",
+      label: "High need",
       cls: "bg-amber-50 text-amber-700 border-amber-200",
       bar: "bg-amber-500",
     };
@@ -84,7 +88,7 @@ export default function VolunteerPickupsPage() {
   } | null>(null);
 
   const [isTesting, setIsTesting] = useState(false);
-  const [isPerfOpen, setIsPerfOpen] = useState(true);
+  const [isPerfOpen, setIsPerfOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isResetting, setIsResetting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -171,7 +175,7 @@ export default function VolunteerPickupsPage() {
       if (res.ok) {
         setClaimBanner({
           ok: true,
-          text: `Pickup claimed! ${qty} kits reserved for ${shelter.name}.`,
+          text: `Pickup claimed! ${qty} warm blankets & jackets reserved for ${shelter.name}.`,
           dispatchId: res.data.dispatch?.dispatchId,
         });
       } else {
@@ -179,7 +183,7 @@ export default function VolunteerPickupsPage() {
           ok: false,
           text:
             res.data.message ||
-            "That shelter batch was just claimed by another volunteer.",
+            "That shelter pickup was just claimed by another volunteer.",
         });
       }
       await loadData();
@@ -227,7 +231,7 @@ export default function VolunteerPickupsPage() {
         winnerIdx,
         headline:
           winners === 1
-            ? `2 people tapped at the same instant. 1 got the pickup for ${targetShelter.name}. 1 was safely blocked.`
+            ? `1 volunteer got the pickup for ${targetShelter.name} · 1 safely blocked · 0 double-bookings`
             : "This batch was already covered before the clicks arrived — hit Reset to test again.",
         twoResults: [r1, r2],
       });
@@ -251,7 +255,7 @@ export default function VolunteerPickupsPage() {
 
     try {
       const { data } = await runStressTest(targetShelter.shelterId, 25);
-      const pseudoWinnerIdx = Math.floor(Math.random() * 5) + 10;
+      const pseudoWinnerIdx = 12;
 
       setArenaSummary({
         shelterName: data.shelterName || targetShelter.name,
@@ -259,7 +263,7 @@ export default function VolunteerPickupsPage() {
         blocked: data.conflicts409,
         oversold: data.oversoldCount,
         winnerIdx: pseudoWinnerIdx,
-        headline: `${data.requestedThreads} people tapped at the same instant. ${data.winners200} got the pickup. ${data.conflicts409} were safely blocked — zero double-bookings.`,
+        headline: `${data.winners200} volunteer got the pickup · ${data.conflicts409} safely blocked · ${data.oversoldCount} double-bookings`,
         stressResult: data,
       });
       setArenaPhase("settled");
@@ -285,12 +289,15 @@ export default function VolunteerPickupsPage() {
         {/* Clean Header */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div className="max-w-2xl">
-            <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
-              Volunteer pickups
-            </h1>
+            <BlurText
+              text="Volunteer pickups"
+              threshold={0.05}
+              delay={35}
+              className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight"
+            />
             <p className="mt-2 text-sm sm:text-base text-slate-600">
-              Choose a shelter batch to deliver — our lock guarantees two people
-              never claim the same pickup.
+              Choose a shelter batch of blankets &amp; jackets to deliver — our
+              lock guarantees two volunteers never claim the same pickup.
             </p>
           </div>
 
@@ -346,7 +353,8 @@ export default function VolunteerPickupsPage() {
               Open shelter pickups tonight
             </h2>
             <span className="text-xs text-slate-500">
-              {openShelters.length} of {shelters.length || 5} shelters needing kits
+              {openShelters.length} of {shelters.length || 5} shelters needing
+              warm clothes
             </span>
           </div>
 
@@ -369,8 +377,10 @@ export default function VolunteerPickupsPage() {
                   : 100;
 
               return (
-                <div
+                <SpotlightCard
                   key={shelter.shelterId}
+                  theme="light"
+                  spotlightColor="rgba(217, 78, 40, 0.12)"
                   className="rounded-2xl bg-white border border-[#EAE7E1] p-5 shadow-card flex flex-col justify-between"
                 >
                   <div>
@@ -388,7 +398,8 @@ export default function VolunteerPickupsPage() {
                     <div className="mt-1.5 flex items-center gap-1.5 text-xs text-slate-500">
                       <Truck className="w-3.5 h-3.5 text-slate-400" />
                       <span>
-                        {shelter.nearestHostel} → {shelter.area} ({shelter.distanceKm} km)
+                        {shelter.nearestHostel} → {shelter.area} (
+                        {shelter.distanceKm} km)
                       </span>
                     </div>
 
@@ -396,8 +407,8 @@ export default function VolunteerPickupsPage() {
                       <div className="flex items-center justify-between text-xs mb-1.5">
                         <span className="font-semibold text-slate-800">
                           {isCovered
-                            ? "All kits covered"
-                            : `${shelter.remainingNeed} kits needed`}
+                            ? "All warm items covered"
+                            : `${shelter.remainingNeed} blankets & jackets needed`}
                         </span>
                         <span className="text-slate-500">
                           {coveredPct}% covered
@@ -429,7 +440,7 @@ export default function VolunteerPickupsPage() {
                         type="button"
                         disabled={claimingId === shelter.shelterId}
                         onClick={() => handleSingleClaim(shelter)}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#D94E28] hover:bg-[#B83E1D] disabled:opacity-60 text-white text-xs font-semibold transition-colors"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#C2411F] hover:bg-[#A33417] disabled:opacity-60 text-white text-xs font-semibold transition-colors"
                       >
                         {claimingId === shelter.shelterId ? (
                           <>
@@ -437,43 +448,58 @@ export default function VolunteerPickupsPage() {
                             Claiming...
                           </>
                         ) : (
-                          <>Claim {claimQty} {claimQty === 1 ? "kit" : "kits"}</>
+                          <>
+                            Claim {claimQty}{" "}
+                            {claimQty === 1 ? "warm item" : "warm items"}
+                          </>
                         )}
                       </button>
                     )}
                   </div>
-                </div>
+                </SpotlightCard>
               );
             })}
           </div>
         </section>
 
-        {/* SECTION B: SHOWSTOPPER RACE ARENA */}
-        <section className="rounded-3xl bg-white border border-[#EAE7E1] p-6 sm:p-8 shadow-card space-y-6">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+        {/* SECTION B: DARK OBSIDIAN CENTERPIECE RACE ARENA */}
+        <section className="relative overflow-hidden rounded-3xl bg-[#09090B] text-white border border-white/10 p-6 sm:p-8 shadow-2xl space-y-6">
+          <BorderBeam
+            duration={10}
+            colorFrom="#D94E28"
+            colorTo="#F59E0B"
+            borderWidth={1.2}
+          />
+
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
             <div>
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#FFF2EE] text-[#D94E28] text-xs font-semibold mb-3">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.06] border border-white/15 text-[#F59E0B] text-xs font-semibold mb-3">
                 <Users className="w-3.5 h-3.5" />
                 Live Concurrency Protection
               </div>
-              <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
-                What if everyone clicks Claim at once?
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
+                What happens if 25 volunteers tap Claim at the exact same
+                second?
               </h2>
-              <p className="mt-1.5 text-sm text-slate-600 max-w-2xl">
-                Pick any open shelter below and fire real simultaneous claims
-                against AWS DynamoDB. Only one volunteer can win the batch.
+              <p className="mt-1.5 text-sm text-zinc-400 max-w-2xl">
+                Pick any open shelter and send real simultaneous pickup claims to
+                AWS DynamoDB. Only one volunteer can lock the batch.
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-3">
               <select
                 value={targetShelter?.shelterId || ""}
                 onChange={(e) => setSelectedShelterId(e.target.value)}
                 aria-label="Target shelter for race simulation"
-                className="rounded-full border border-[#EAE7E1] bg-[#FAF9F7] px-4 py-2.5 text-xs sm:text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#D94E28]/25"
+                className="rounded-full border border-white/15 bg-white/[0.07] px-4 py-2.5 text-xs sm:text-sm font-medium text-white focus:outline-none focus:ring-2 focus:ring-[#D94E28]"
               >
                 {shelters.map((s) => (
-                  <option key={s.shelterId} value={s.shelterId}>
+                  <option
+                    key={s.shelterId}
+                    value={s.shelterId}
+                    className="text-slate-900"
+                  >
                     {s.name} ({s.remainingNeed} left)
                   </option>
                 ))}
@@ -482,49 +508,55 @@ export default function VolunteerPickupsPage() {
               <button
                 type="button"
                 disabled={
-                  isTesting || !targetShelter || targetShelter.remainingNeed <= 0
+                  isTesting ||
+                  !targetShelter ||
+                  targetShelter.remainingNeed <= 0
                 }
                 onClick={handleTwoPersonRace}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border border-[#EAE7E1] bg-white hover:bg-slate-50 disabled:opacity-50 text-xs sm:text-sm font-semibold text-slate-800 transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border border-white/15 bg-white/[0.06] hover:bg-white/10 disabled:opacity-45 text-xs sm:text-sm font-semibold text-white transition-colors"
               >
                 Try 2 People at Once
               </button>
 
-              <button
-                type="button"
-                disabled={
-                  isTesting || !targetShelter || targetShelter.remainingNeed <= 0
-                }
-                onClick={handleTwentyFiveThreadTest}
-                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold shadow-sm transition-colors"
-              >
-                {isTesting ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Testing lock...
-                  </>
-                ) : (
-                  <>
-                    <Zap className="w-4 h-4 text-[#F27A5A]" />
-                    Try 25 People at Once
-                  </>
-                )}
-              </button>
+              <Magnet padding={40} magnetStrength={0.35} maxOffset={10}>
+                <button
+                  type="button"
+                  disabled={
+                    isTesting ||
+                    !targetShelter ||
+                    targetShelter.remainingNeed <= 0
+                  }
+                  onClick={handleTwentyFiveThreadTest}
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#D94E28] hover:bg-[#B83E1D] disabled:opacity-45 text-white text-xs sm:text-sm font-semibold shadow-lg transition-colors"
+                >
+                  {isTesting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Testing lock...
+                    </>
+                  ) : (
+                    <>
+                      <Zap className="w-4 h-4 text-[#FBBF24]" />
+                      Try 25 People at Once
+                    </>
+                  )}
+                </button>
+              </Magnet>
             </div>
           </div>
 
           {targetShelter && targetShelter.remainingNeed <= 0 && (
-            <div className="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs sm:text-sm text-amber-900 flex flex-wrap items-center justify-between gap-3">
+            <div className="relative z-10 rounded-2xl bg-amber-500/10 border border-amber-400/25 px-4 py-3 text-xs sm:text-sm text-amber-200 flex flex-wrap items-center justify-between gap-3">
               <span>
                 <strong>{targetShelter.name}</strong> currently has 0 remaining
-                kits. Select another open shelter or reset the demo to watch a
-                fresh 25-thread race.
+                items. Select another open shelter or reset the demo to watch a
+                fresh 25-person race.
               </span>
               <button
                 type="button"
                 onClick={handleReset}
                 disabled={isResetting}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-amber-900 text-white text-xs font-semibold hover:bg-amber-800"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-amber-500 text-slate-950 text-xs font-semibold hover:bg-amber-400"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Reset Demo
@@ -532,44 +564,46 @@ export default function VolunteerPickupsPage() {
             </div>
           )}
 
-          {/* Unmistakable 1-line plain-English headline once settled */}
+          {/* Bold Instant Takeaway Bar */}
           {arenaSummary && (
             <motion.div
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
-              className="rounded-2xl bg-emerald-50/70 border border-emerald-200 px-5 py-4 flex items-center gap-3"
+              className="relative z-10 rounded-2xl bg-emerald-500/15 border border-emerald-400/30 px-5 py-4 flex items-center gap-3"
             >
-              <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
-              <p className="font-display text-sm sm:text-base font-bold text-slate-900">
+              <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" />
+              <p className="font-display text-sm sm:text-base font-bold text-white">
                 {arenaSummary.headline}
               </p>
             </motion.div>
           )}
 
-          {/* Visual Showstopper Arena */}
-          <RaceArena
-            threadCount={arenaThreads}
-            phase={arenaPhase}
-            winnerIndex={arenaSummary?.winnerIdx ?? 0}
-            shelterName={
-              arenaSummary?.shelterName ?? targetShelter?.name ?? "Shelter"
-            }
-            winnersCount={arenaSummary?.winners ?? 0}
-            blockedCount={arenaSummary?.blocked ?? 0}
-            oversoldCount={arenaSummary?.oversold ?? 0}
-          />
+          {/* Visual Showstopper Dark Arena */}
+          <div className="relative z-10">
+            <RaceArena
+              threadCount={arenaThreads}
+              phase={arenaPhase}
+              winnerIndex={arenaSummary?.winnerIdx ?? 0}
+              shelterName={
+                arenaSummary?.shelterName ?? targetShelter?.name ?? "Shelter"
+              }
+              winnersCount={arenaSummary?.winners ?? 0}
+              blockedCount={arenaSummary?.blocked ?? 0}
+              oversoldCount={arenaSummary?.oversold ?? 0}
+            />
+          </div>
 
-          {/* Compact Collapsible Performance Metrics Strip for Judges */}
+          {/* Compact Collapsible Engineering Proof Strip */}
           {(arenaSummary?.stressResult || arenaSummary?.twoResults) && (
-            <div className="border-t border-[#EAE7E1] pt-4">
+            <div className="relative z-10 border-t border-white/10 pt-4">
               <button
                 type="button"
                 onClick={() => setIsPerfOpen((v) => !v)}
-                className="w-full flex items-center justify-between text-xs font-semibold text-slate-600 hover:text-slate-900 py-1"
+                className="w-full flex items-center justify-between text-xs font-semibold text-zinc-300 hover:text-white py-1"
               >
                 <span className="inline-flex items-center gap-2">
-                  <Lock className="w-3.5 h-3.5 text-slate-400" />
-                  Performance Metrics (Latency &amp; DynamoDB TransactWriteItems Proof)
+                  <Lock className="w-3.5 h-3.5 text-[#F59E0B]" />
+                  Engineering Proof (Latency &amp; ACID Lock)
                 </span>
                 <ChevronDown
                   className={`w-4 h-4 transition-transform ${
@@ -579,10 +613,11 @@ export default function VolunteerPickupsPage() {
               </button>
 
               {isPerfOpen && arenaSummary.stressResult && (
-                <div className="mt-4 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center rounded-2xl bg-[#0B1120] text-white p-5">
+                <div className="mt-4 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center rounded-2xl bg-white/[0.04] border border-white/10 p-5">
                   <div className="lg:col-span-5 space-y-3">
-                    <div className="text-xs text-slate-400">
-                      Server-side 25-thread DynamoDB TransactWriteItems contention
+                    <div className="text-xs text-zinc-400">
+                      Server-side 25-thread DynamoDB TransactWriteItems
+                      contention
                     </div>
                     <div className="grid grid-cols-5 gap-2 text-center">
                       {(
@@ -598,7 +633,7 @@ export default function VolunteerPickupsPage() {
                           key={k}
                           className="rounded-xl bg-white/5 border border-white/10 py-2 px-1"
                         >
-                          <div className="font-mono text-[10px] text-slate-400 uppercase">
+                          <div className="font-mono text-[10px] text-zinc-400 uppercase">
                             {k}
                           </div>
                           <div className="font-mono text-xs font-bold text-white mt-0.5">
@@ -610,13 +645,13 @@ export default function VolunteerPickupsPage() {
                     <div className="font-mono text-[11px] text-emerald-400">
                       Invariant: {arenaSummary.stressResult.initialNeed} -{" "}
                       {arenaSummary.stressResult.claimedTotal} ={" "}
-                      {arenaSummary.stressResult.finalNeed} · Oversold:{" "}
+                      {arenaSummary.stressResult.finalNeed} &middot; Oversold:{" "}
                       {arenaSummary.stressResult.oversoldCount}
                     </div>
                   </div>
 
                   <div className="lg:col-span-7 space-y-2">
-                    <div className="text-xs text-slate-400">
+                    <div className="text-xs text-zinc-400">
                       Latency distribution across 25 parallel threads
                     </div>
                     <div className="space-y-1.5">
@@ -625,7 +660,7 @@ export default function VolunteerPickupsPage() {
                           key={b.label}
                           className="flex items-center gap-3 text-[11px] font-mono"
                         >
-                          <span className="w-20 text-slate-400 shrink-0">
+                          <span className="w-20 text-zinc-400 shrink-0">
                             {b.label}
                           </span>
                           <div className="flex-1 h-2.5 rounded-full bg-white/10 overflow-hidden">
@@ -638,7 +673,7 @@ export default function VolunteerPickupsPage() {
                               }}
                             />
                           </div>
-                          <span className="w-6 text-right text-slate-300">
+                          <span className="w-6 text-right text-zinc-300">
                             {b.count}
                           </span>
                         </div>
@@ -653,10 +688,10 @@ export default function VolunteerPickupsPage() {
                   {arenaSummary.twoResults.map((res, idx) => (
                     <div
                       key={idx}
-                      className="rounded-xl bg-[#0B1120] text-white p-4 font-mono text-xs space-y-1.5"
+                      className="rounded-xl bg-white/[0.04] border border-white/10 p-4 font-mono text-xs space-y-1.5"
                     >
                       <div className="flex items-center justify-between">
-                        <span className="text-slate-400">
+                        <span className="text-zinc-400">
                           Concurrent Request #{idx + 1}
                         </span>
                         <span
@@ -669,10 +704,10 @@ export default function VolunteerPickupsPage() {
                           HTTP {res.httpStatus}
                         </span>
                       </div>
-                      <div className="text-slate-200">
+                      <div className="text-zinc-200">
                         {res.data.message || res.data.status || "Completed"}
                       </div>
-                      <div className="text-[11px] text-slate-400">
+                      <div className="text-[11px] text-zinc-400">
                         Round-trip: {res.latencyMs}ms
                       </div>
                     </div>

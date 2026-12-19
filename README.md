@@ -11,12 +11,12 @@ WarmHands connects surplus winter jackets and blankets from Hyderabad student ho
 
 | Step | Page | Click This | What You'll See |
 |---|---|---|---|
-| **1** | **1. Live Map** (`/`) | `Pretend It's 9°C Tonight` (or any shelter circle) | Hyderabad shelters re-score live on the OpenStreetMap map as overnight temperatures drop |
-| **2** | **2. Donate Gear** (`/intake`) | `Try Fake Item (Coffee Cup)` then `Donate & Verify Item` | AI blocks the coffee cup (`HTTP 422`), draws bounding boxes on a real jacket, and rejects duplicate photos (`HTTP 409`) |
-| **3** | **3. Double-Claim Test** (`/race-lab`) | `Test 25 People Clicking at Once` | Exactly `1` volunteer claims the batch while `24` competing requests are safely blocked (`0` double-bookings) |
-| **4** | **4. Delivery & QR** (`/dispatch`) | `Simulate Emergency Surge (Reroute)` & scan the QR code | Route recalculates with a ranked breakdown, tamper-check validates SHA-256 logs, and `/handoff/` confirms delivery in **English / తెలుగు / हिन्दी** |
+| **1** | **Overview** (`/`) | `Pretend It's 9°C Tonight` (or any shelter circle) | Hyderabad shelters re-score live on the OpenStreetMap map as overnight temperatures drop |
+| **2** | **Donate** (`/intake`) | `Try sample coffee cup` then `Verify & Donate Blankets/Jackets` | AI blocks the coffee cup (`HTTP 422`), draws bounding boxes on a real jacket, and rejects duplicate photos (`HTTP 409`) |
+| **3** | **Volunteer** (`/race-lab`) | `Try 25 People at Once` | Animated 25-dot dark RaceArena where exactly `1` volunteer wins the batch and `24` are safely blocked (`0` double-bookings) |
+| **4** | **Track** (`/dispatch`) | `Simulate Emergency Redirect` & scan the QR code | Route recalculates with ranked breakdown, tamper-check validates SHA-256 logs, and `/handoff/` confirms delivery in **English / తెలుగు / हिन्दी** |
 
-> Safe public sandbox: click anything you like and hit **Reset Demo** in the top bar anytime to restore all 5 shelters to clean demo inventory.
+> Safe public sandbox: click anything you like and hit **Reset** in the top bar anytime to restore all 5 shelters to clean demo blankets & jackets inventory.
 
 ---
 

@@ -51,3 +51,31 @@
   box-shadow: 0 8px 28px -6px rgba(15, 23, 42, 0.16) !important;
   border: 1px solid #EAE7E1 !important;
 }
+
+@keyframes warmhands-border-beam-spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.warmhands-border-beam {
+  position: absolute;
+  inset: -120%;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 260deg,
+    var(--beam-from, #D94E28) 310deg,
+    var(--beam-to, #F59E0B) 345deg,
+    transparent 360deg
+  );
+  animation: warmhands-border-beam-spin var(--beam-duration, 7s) linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .warmhands-border-beam {
+    animation: none;
+  }
+}

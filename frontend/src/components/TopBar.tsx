@@ -4,11 +4,19 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowRight, RotateCcw, ShieldCheck, X } from "lucide-react";
+import {
+  ArrowRight,
+  HelpCircle,
+  RotateCcw,
+  ShieldCheck,
+  X,
+} from "lucide-react";
+import Magnet from "@/components/fx/Magnet";
 
 interface TopBarProps {
   onReset?: () => void;
   isResetting?: boolean;
+  darkHero?: boolean;
 }
 
 const NAV_ITEMS = [
@@ -21,37 +29,57 @@ const NAV_ITEMS = [
 const HOW_IT_WORKS = [
   {
     step: "1",
-    title: "Check tonight's cold need",
+    title: "See tonight's coldest shelters",
     href: "/",
     summary:
-      "See which Hyderabad night shelters need blankets and coats most based on tonight's overnight forecast.",
+      "Check which Hyderabad night shelters urgently need warm blankets & jackets tonight.",
   },
   {
     step: "2",
-    title: "Donate & AI-verify gear",
+    title: "Donate & AI-check clothes",
     href: "/intake",
     summary:
-      "Snap a photo of a jacket or blanket. Our AI verifies warmth and blocks non-winter items or duplicate photos.",
+      "Snap a photo of a jacket or blanket. Our AI verifies it is warm winter clothing and blocks duplicates.",
   },
   {
     step: "3",
     title: "Claim without double-booking",
     href: "/race-lab",
     summary:
-      "Even if 25 volunteers tap Claim at the exact same instant, only one wins and zero items are oversold.",
+      "Even if 25 volunteers tap Claim at the exact same second, only one gets the pickup batch.",
   },
   {
     step: "4",
     title: "Track & scan warden QR",
     href: "/dispatch",
     summary:
-      "Redirect deliveries during sudden shelter surges and confirm drop-off in English, Telugu, or Hindi.",
+      "Redirect deliveries during sudden emergencies and confirm drop-off in English, Telugu, or Hindi.",
   },
 ];
 
-export function TopBar({ onReset, isResetting = false }: TopBarProps) {
+export function TopBar({
+  onReset,
+  isResetting = false,
+  darkHero = false,
+}: TopBarProps) {
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [scrolledPastHero, setScrolledPastHero] = useState(false);
+
+  const isOverDarkHero = darkHero && !scrolledPastHero;
+
+  useEffect(() => {
+    if (!darkHero) {
+      setScrolledPastHero(true);
+      return;
+    }
+    const handleScroll = () => {
+      setScrolledPastHero(window.scrollY > 460);
+    };
+    handleScroll();
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, [darkHero]);
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -64,12 +92,18 @@ export function TopBar({ onReset, isResetting = false }: TopBarProps) {
 
   return (
     <>
-      <header className="sticky top-0 z-40 bg-surface/85 backdrop-blur-md border-b border-outline">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <header
+        className={`sticky top-0 z-40 transition-colors duration-300 backdrop-blur-xl border-b ${
+          isOverDarkHero
+            ? "bg-[#0B0A09]/75 border-white/10 text-white"
+            : "bg-[#FAF9F7]/88 border-[#EAE7E1] text-slate-900"
+        }`}
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
           {/* Left: Brand Mark */}
           <Link
             href="/"
-            className="flex items-center gap-2.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg"
+            className="flex items-center gap-2.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94E28] rounded-lg"
           >
             <svg
               width="30"
@@ -79,7 +113,12 @@ export function TopBar({ onReset, isResetting = false }: TopBarProps) {
               aria-hidden="true"
               className="shrink-0"
             >
-              <rect width="32" height="32" rx="9" fill="#0F172A" />
+              <rect
+                width="32"
+                height="32"
+                rx="9"
+                fill={isOverDarkHero ? "#181512" : "#0F172A"}
+              />
               <path
                 d="M16 7.5L23.5 11.2V16.8C23.5 21.1 20.3 24.4 16 25.5C11.7 24.4 8.5 21.1 8.5 16.8V11.2L16 7.5Z"
                 stroke="#D94E28"
@@ -95,19 +134,31 @@ export function TopBar({ onReset, isResetting = false }: TopBarProps) {
               />
             </svg>
             <div className="flex items-baseline gap-2">
-              <span className="font-display font-bold text-[17px] tracking-tight text-on-surface whitespace-nowrap">
+              <span
+                className={`font-display font-bold text-[17px] tracking-tight whitespace-nowrap ${
+                  isOverDarkHero ? "text-white" : "text-slate-900"
+                }`}
+              >
                 WarmHands
               </span>
-              <span className="hidden xl:inline text-xs font-medium text-on-surface-muted whitespace-nowrap">
+              <span
+                className={`hidden xl:inline text-xs font-medium whitespace-nowrap ${
+                  isOverDarkHero ? "text-zinc-400" : "text-slate-500"
+                }`}
+              >
                 Hyderabad
               </span>
             </div>
           </Link>
 
-          {/* Center: Clean Minimal Links with layoutId Active Pill */}
+          {/* Center: Minimal Pills with layoutId */}
           <nav
             aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-1 bg-surface-muted/80 border border-outline rounded-full p-1"
+            className={`hidden md:flex items-center gap-1 rounded-full p-1 border transition-colors ${
+              isOverDarkHero
+                ? "bg-white/[0.06] border-white/10"
+                : "bg-slate-100/80 border-[#EAE7E1]"
+            }`}
           >
             {NAV_ITEMS.map((item) => {
               const active = pathname === item.href;
@@ -116,10 +167,14 @@ export function TopBar({ onReset, isResetting = false }: TopBarProps) {
                   key={item.href}
                   href={item.href}
                   aria-current={active ? "page" : undefined}
-                  className={`relative px-4 py-1.5 rounded-full text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  className={`relative px-3 lg:px-4 py-1.5 rounded-full text-xs lg:text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94E28] ${
                     active
-                      ? "text-on-surface"
-                      : "text-on-surface-secondary hover:text-on-surface"
+                      ? isOverDarkHero
+                        ? "text-white"
+                        : "text-slate-900"
+                      : isOverDarkHero
+                      ? "text-zinc-300 hover:text-white"
+                      : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
                   {active && (
@@ -130,7 +185,11 @@ export function TopBar({ onReset, isResetting = false }: TopBarProps) {
                         stiffness: 420,
                         damping: 32,
                       }}
-                      className="absolute inset-0 rounded-full bg-surface-elevated shadow-sm border border-outline"
+                      className={`absolute inset-0 rounded-full ${
+                        isOverDarkHero
+                          ? "bg-white/15 border border-white/15 shadow-sm"
+                          : "bg-white border border-[#EAE7E1] shadow-sm"
+                      }`}
                     />
                   )}
                   <span className="relative z-10">{item.label}</span>
@@ -139,20 +198,21 @@ export function TopBar({ onReset, isResetting = false }: TopBarProps) {
             })}
           </nav>
 
-          {/* Right: Live Pill + Reset + Primary Donate CTA */}
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          {/* Right: Guide + Reset + Magnetic Donate Blankets CTA */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              title="See how WarmHands works"
-              aria-label="Open how it works guide"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-elevated border border-outline text-xs font-medium text-on-surface-secondary hover:text-on-surface hover:border-outline-strong transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary whitespace-nowrap"
+              title="How this works in 30 seconds"
+              aria-label="Open 30-second guide"
+              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full border text-xs font-medium transition-colors whitespace-nowrap ${
+                isOverDarkHero
+                  ? "bg-white/[0.06] border-white/15 text-zinc-200 hover:bg-white/10"
+                  : "bg-white border-[#EAE7E1] text-slate-600 hover:text-slate-900 hover:border-slate-300"
+              }`}
             >
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-success opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-success" />
-              </span>
-              <span>Live</span>
+              <HelpCircle className="w-3.5 h-3.5 text-emerald-500" />
+              <span className="hidden lg:inline">Guide</span>
             </button>
 
             {onReset && (
@@ -160,33 +220,44 @@ export function TopBar({ onReset, isResetting = false }: TopBarProps) {
                 type="button"
                 onClick={onReset}
                 disabled={isResetting}
-                title="Restore clean demo shelters"
-                aria-label="Restore clean demo shelters"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-elevated border border-outline text-xs font-medium text-on-surface-secondary hover:text-on-surface hover:border-outline-strong disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary whitespace-nowrap"
+                title="Reset Demo Shelters"
+                aria-label="Reset Demo Shelters"
+                className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full border text-xs font-medium disabled:opacity-50 transition-colors whitespace-nowrap ${
+                  isOverDarkHero
+                    ? "bg-white/[0.06] border-white/15 text-zinc-200 hover:bg-white/10"
+                    : "bg-white border-[#EAE7E1] text-slate-600 hover:text-slate-900 hover:border-slate-300"
+                }`}
               >
                 <RotateCcw
                   className={`w-3.5 h-3.5 ${isResetting ? "animate-spin" : ""}`}
                   aria-hidden="true"
                 />
-                <span className="hidden sm:inline">
+                <span className="hidden lg:inline">
                   {isResetting ? "Resetting..." : "Reset"}
                 </span>
               </button>
             )}
 
-            <Link
-              href="/intake"
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-primary hover:bg-primary-hover text-on-primary text-sm font-medium shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary whitespace-nowrap"
-            >
-              <span>Donate Gear</span>
-            </Link>
+            <Magnet padding={24} magnetStrength={0.3} maxOffset={8}>
+              <Link
+                href="/intake"
+                className="inline-flex items-center gap-1.5 px-3 lg:px-4 py-1.5 rounded-full bg-[#C2411F] hover:bg-[#A33417] text-white text-xs lg:text-sm font-semibold shadow-sm transition-colors whitespace-nowrap"
+              >
+                <span className="lg:hidden">Donate</span>
+                <span className="hidden lg:inline">Donate Blankets</span>
+              </Link>
+            </Magnet>
           </div>
         </div>
 
         {/* Mobile Pill Navigation (<768px) */}
         <nav
           aria-label="Mobile navigation"
-          className="md:hidden border-t border-outline px-4 py-2 flex items-center gap-1.5 overflow-x-auto bg-surface/90"
+          className={`md:hidden border-t px-4 py-2 flex items-center gap-1.5 overflow-x-auto ${
+            isOverDarkHero
+              ? "border-white/10 bg-[#0B0A09]/85"
+              : "border-[#EAE7E1] bg-[#FAF9F7]/90"
+          }`}
         >
           {NAV_ITEMS.map((item) => {
             const active = pathname === item.href;
@@ -197,8 +268,12 @@ export function TopBar({ onReset, isResetting = false }: TopBarProps) {
                 aria-current={active ? "page" : undefined}
                 className={`px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 border transition-colors ${
                   active
-                    ? "bg-secondary text-on-secondary border-secondary"
-                    : "bg-surface-elevated text-on-surface-secondary border-outline hover:text-on-surface"
+                    ? isOverDarkHero
+                      ? "bg-[#D94E28] text-white border-[#D94E28]"
+                      : "bg-slate-900 text-white border-slate-900"
+                    : isOverDarkHero
+                    ? "bg-white/5 text-zinc-300 border-white/10"
+                    : "bg-white text-slate-600 border-[#EAE7E1]"
                 }`}
               >
                 {item.label}
@@ -208,7 +283,7 @@ export function TopBar({ onReset, isResetting = false }: TopBarProps) {
         </nav>
       </header>
 
-      {/* Minimal "How it works" Modal/Drawer */}
+      {/* "How this works in 30 seconds" Drawer */}
       <AnimatePresence>
         {drawerOpen && (
           <motion.div
@@ -218,7 +293,7 @@ export function TopBar({ onReset, isResetting = false }: TopBarProps) {
             role="dialog"
             aria-modal="true"
             aria-labelledby="how-it-works-title"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 backdrop-blur-xs p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-sm p-4"
             onClick={() => setDrawerOpen(false)}
           >
             <motion.div
@@ -226,35 +301,35 @@ export function TopBar({ onReset, isResetting = false }: TopBarProps) {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 12, scale: 0.98 }}
               transition={{ duration: 0.2 }}
-              className="w-full max-w-xl bg-surface-elevated border border-outline rounded-2xl p-6 sm:p-8 shadow-card-hover flex flex-col gap-5"
+              className="w-full max-w-xl bg-white border border-[#EAE7E1] rounded-2xl p-6 sm:p-8 shadow-2xl flex flex-col gap-5 text-slate-900"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-start justify-between gap-4">
                 <div>
-                  <span className="text-xs font-semibold uppercase tracking-wider text-primary">
-                    How WarmHands works
+                  <span className="text-xs font-semibold uppercase tracking-wider text-[#D94E28]">
+                    How this works in 30 seconds
                   </span>
                   <h2
                     id="how-it-works-title"
-                    className="font-display font-bold text-xl text-on-surface mt-1"
+                    className="font-display font-bold text-xl text-slate-900 mt-1"
                   >
-                    From campus hostel to night shelter
+                    Blankets &amp; jackets from campus to night shelter
                   </h2>
                 </div>
                 <button
                   type="button"
                   onClick={() => setDrawerOpen(false)}
                   aria-label="Close guide"
-                  className="p-2 rounded-full border border-outline text-on-surface-secondary hover:bg-surface-muted transition-colors"
+                  className="p-2 rounded-full border border-[#EAE7E1] text-slate-500 hover:bg-slate-100 transition-colors"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="bg-success-container border border-success/20 rounded-xl px-4 py-3 flex items-center gap-2.5 text-on-success-container text-sm">
-                <ShieldCheck className="w-4 h-4 shrink-0 text-success" />
+              <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 flex items-center gap-2.5 text-emerald-900 text-sm">
+                <ShieldCheck className="w-4 h-4 shrink-0 text-emerald-600" />
                 <span>
-                  Safe public sandbox &mdash; try every flow freely and click{" "}
+                  Safe public demo &mdash; click anything freely and hit{" "}
                   <strong>Reset</strong> anytime.
                 </span>
               </div>
@@ -265,18 +340,18 @@ export function TopBar({ onReset, isResetting = false }: TopBarProps) {
                     key={item.href}
                     href={item.href}
                     onClick={() => setDrawerOpen(false)}
-                    className="group bg-surface border border-outline hover:border-primary/50 rounded-xl p-4 flex flex-col gap-1.5 transition-all"
+                    className="group bg-[#FAF9F7] border border-[#EAE7E1] hover:border-[#D94E28]/50 rounded-xl p-4 flex flex-col gap-1.5 transition-all"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-primary-container text-on-primary-container text-xs font-bold">
+                      <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#FFF2EE] text-[#D94E28] text-xs font-bold">
                         {item.step}
                       </span>
-                      <ArrowRight className="w-4 h-4 text-on-surface-muted group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
+                      <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-[#D94E28] group-hover:translate-x-0.5 transition-all" />
                     </div>
-                    <h3 className="font-display font-semibold text-sm text-on-surface mt-1">
+                    <h3 className="font-display font-semibold text-sm text-slate-900 mt-1">
                       {item.title}
                     </h3>
-                    <p className="text-xs leading-relaxed text-on-surface-secondary">
+                    <p className="text-xs leading-relaxed text-slate-600">
                       {item.summary}
                     </p>
                   </Link>

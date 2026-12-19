@@ -11,6 +11,7 @@ import {
   ExternalLink,
   History,
   Loader2,
+  MapPin,
   PackageCheck,
   QrCode,
   RefreshCw,
@@ -23,6 +24,9 @@ import {
 } from "lucide-react";
 import { TopBar } from "@/components/TopBar";
 import { SiteFooter } from "@/components/SiteFooter";
+import BlurText from "@/components/fx/BlurText";
+import BorderBeam from "@/components/fx/BorderBeam";
+import TiltedCard from "@/components/fx/TiltedCard";
 import {
   AuditVerifyResult,
   DashboardData,
@@ -106,7 +110,8 @@ function getStageNumber(dispatch: DispatchRecord | null): number {
   if (typeof dispatch.stage === "number" && dispatch.stage >= 1) {
     return Math.min(4, dispatch.stage);
   }
-  if (dispatch.status === "IN_TRANSIT" || dispatch.status === "REROUTED") return 3;
+  if (dispatch.status === "IN_TRANSIT" || dispatch.status === "REROUTED")
+    return 3;
   if (dispatch.status === "CLAIMED") return 2;
   return 1;
 }
@@ -115,16 +120,24 @@ function getFriendlyEventTitle(ev: DispatchRecord): string {
   switch (ev.eventType) {
     case "DISPATCH_CLAIMED":
     case "BATCH_CLAIMED":
-      return `Volunteer claimed ${ev.quantity ?? ""} kits for ${ev.shelterName || ev.route}`.trim();
+      return `Volunteer claimed ${ev.quantity ?? ""} warm items for ${
+        ev.shelterName || ev.route
+      }`.trim();
     case "STAGE_ADVANCED":
-      return `Delivery moved to ${ev.status || "next stage"} (${ev.shelterName || ev.route})`;
+      return `Delivery moved to ${ev.status || "next stage"} (${
+        ev.shelterName || ev.route
+      })`;
     case "MID_ROUTE_REROUTE":
     case "REROUTED":
       return `Emergency redirect: ${ev.route}`;
     case "WARDEN_QR_DELIVERED":
-      return `Shelter warden confirmed delivery via QR (${ev.shelterName || ev.route})`;
+      return `Shelter warden confirmed delivery via QR (${
+        ev.shelterName || ev.route
+      })`;
     case "ASYNC_SNS_DISPATCHED":
-      return `Background SNS alert delivered for ${ev.shelterName || ev.route}`;
+      return `Background SNS alert delivered for ${
+        ev.shelterName || ev.route
+      }`;
     default:
       return `${ev.eventType.replaceAll("_", " ")} · ${ev.route}`;
   }
@@ -260,9 +273,7 @@ export default function TrackDeliveryPage() {
       const res = await verifyAuditChain();
       setAuditVerify(res);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "Tamper check failed"
-      );
+      setErrorMsg(err instanceof Error ? err.message : "Tamper check failed");
     } finally {
       setIsVerifyingAudit(false);
     }
@@ -318,12 +329,15 @@ export default function TrackDeliveryPage() {
         {/* Header + Dispatch Switcher */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
-            <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
-              Track &amp; confirm delivery
-            </h1>
+            <BlurText
+              text="Track & confirm delivery"
+              threshold={0.05}
+              delay={35}
+              className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight"
+            />
             <p className="mt-2 text-sm sm:text-base text-slate-600">
-              Follow blanket deliveries in real time, redirect during surges, or
-              scan the warden QR code on arrival.
+              Follow blankets &amp; jackets in real time, redirect during
+              emergencies, or scan the warden QR code on arrival.
             </p>
           </div>
 
@@ -333,7 +347,7 @@ export default function TrackDeliveryPage() {
                 htmlFor="dispatch-select"
                 className="text-xs font-medium text-slate-500"
               >
-                Active batch
+                Active delivery
               </label>
               <select
                 id="dispatch-select"
@@ -346,8 +360,8 @@ export default function TrackDeliveryPage() {
               >
                 {dispatches.map((d) => (
                   <option key={d.dispatchId} value={d.dispatchId}>
-                    {d.shelterName || d.route} · {d.quantity ?? 2} kits ·{" "}
-                    {d.status || "OPEN"}
+                    {d.shelterName || d.route} &middot; {d.quantity ?? 2} warm
+                    items &middot; {d.status || "OPEN"}
                   </option>
                 ))}
               </select>
@@ -361,7 +375,7 @@ export default function TrackDeliveryPage() {
           </div>
         )}
 
-        {/* TOP PRIMARY VIEW: Tracker + QR Side-by-Side */}
+        {/* TOP PRIMARY VIEW: Tracker + Tilted QR Handoff */}
         {isLoading && !selectedDispatch ? (
           <div className="rounded-2xl bg-white border border-[#EAE7E1] p-8 text-sm text-slate-500 shadow-card">
             Loading live deliveries...
@@ -370,7 +384,7 @@ export default function TrackDeliveryPage() {
           <div className="rounded-2xl bg-white border border-[#EAE7E1] p-8 text-center shadow-card">
             <p className="text-sm text-slate-600 mb-4">
               No active deliveries right now. Claim a shelter batch first to
-              watch live tracking and QR handoff.
+              watch live tracking and QR confirmation.
             </p>
             <Link
               href="/race-lab"
@@ -387,7 +401,7 @@ export default function TrackDeliveryPage() {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <div className="text-xs font-medium text-slate-500">
-                    Active Route
+                    Active Delivery Route
                   </div>
                   <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900 mt-0.5">
                     {selectedDispatch.originHostel || "Hostel-A"} →{" "}
@@ -398,7 +412,8 @@ export default function TrackDeliveryPage() {
                     <strong className="text-slate-900">
                       {selectedDispatch.volunteerName || "Campus Volunteer"}
                     </strong>{" "}
-                    · {selectedDispatch.quantity ?? 2} winter kits
+                    &middot; {selectedDispatch.quantity ?? 2} blankets &amp;
+                    jackets
                   </div>
                 </div>
 
@@ -418,8 +433,54 @@ export default function TrackDeliveryPage() {
                 </span>
               </div>
 
+              {/* Animated Glowing SVG Route Arc between Hostel Pin & Shelter Pin */}
+              <div className="rounded-2xl bg-[#FAF9F7] border border-[#EAE7E1] px-4 py-3">
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-700 mb-1">
+                  <span className="inline-flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-slate-500" />
+                    {selectedDispatch.originHostel || "Hostel-A"}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-[#D94E28]">
+                    <MapPin className="w-3.5 h-3.5" />
+                    {selectedDispatch.shelterName || "Shelter"}
+                  </span>
+                </div>
+                <svg
+                  viewBox="0 0 400 36"
+                  className="w-full h-7 overflow-visible"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M 16 26 Q 200 2 384 26"
+                    fill="none"
+                    stroke="#E2DFD7"
+                    strokeWidth="2.5"
+                    strokeDasharray="6 6"
+                  />
+                  <motion.path
+                    d="M 16 26 Q 200 2 384 26"
+                    fill="none"
+                    stroke={isDelivered ? "#059669" : "#D94E28"}
+                    strokeWidth="2.5"
+                    strokeDasharray="6 6"
+                    initial={{ pathLength: 0.25 }}
+                    animate={{
+                      pathLength: currentStage / 4,
+                    }}
+                    transition={{ duration: 0.6 }}
+                  />
+                  <circle cx="16" cy="26" r="4.5" fill="#0F172A" />
+                  <circle
+                    cx="384"
+                    cy="26"
+                    r="4.5"
+                    fill={isDelivered ? "#059669" : "#D94E28"}
+                  />
+                </svg>
+              </div>
+
               {/* Animated 4-Stage Horizontal Progress Track */}
-              <div className="pt-2">
+              <div className="pt-1">
                 <div className="relative">
                   <div className="absolute top-5 left-6 right-6 h-1 bg-slate-100 rounded-full" />
                   <motion.div
@@ -541,11 +602,13 @@ export default function TrackDeliveryPage() {
                       <>
                         Original shelter (
                         <strong>{activeExplanation.oldShelterName}</strong>) is
-                        already fulfilled, so remaining kits routed to{" "}
+                        already covered, so remaining blankets &amp; jackets
+                        routed to{" "}
                         <strong>{activeExplanation.newShelterName}</strong>{" "}
                         (urgency{" "}
-                        <strong>{activeExplanation.newUrgency}/100</strong>) ·{" "}
-                        {formatSigned(activeExplanation.detourKm)} km detour (
+                        <strong>{activeExplanation.newUrgency}/100</strong>)
+                        &middot; {formatSigned(activeExplanation.detourKm)} km
+                        detour (
                         {formatSigned(activeExplanation.etaDeltaMins, 0)} min).
                       </>
                     ) : (
@@ -560,8 +623,8 @@ export default function TrackDeliveryPage() {
                             activeExplanation.newUrgency -
                               activeExplanation.oldUrgency
                         )}{" "}
-                        pts) · {formatSigned(activeExplanation.detourKm)} km
-                        extra drive (
+                        pts) &middot; {formatSigned(activeExplanation.detourKm)}{" "}
+                        km extra drive (
                         {formatSigned(activeExplanation.etaDeltaMins, 0)} min).
                       </>
                     )}
@@ -595,7 +658,7 @@ export default function TrackDeliveryPage() {
                                   {cand.urgencyScore}/100
                                 </td>
                                 <td className="py-1.5 px-2 text-slate-600">
-                                  {cand.remainingNeed} kits
+                                  {cand.remainingNeed} warm items
                                 </td>
                                 <td className="py-1.5 pl-2 text-slate-600">
                                   {formatSigned(cand.detourKm)} km
@@ -610,52 +673,82 @@ export default function TrackDeliveryPage() {
               )}
             </div>
 
-            {/* RIGHT: Shelter Warden QR Card */}
-            <div className="lg:col-span-5 rounded-2xl bg-white border border-[#EAE7E1] p-6 sm:p-7 shadow-card flex flex-col items-center text-center">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold mb-3">
-                <QrCode className="w-3.5 h-3.5" />
-                Shelter Warden QR Handoff
-              </div>
-
-              <h3 className="font-display text-lg font-bold text-slate-900">
-                Confirm delivery on a phone
-              </h3>
-
-              <div className="mt-4 grid grid-cols-3 gap-2 w-full text-[11px] text-slate-600">
-                <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] px-2 py-2">
-                  <strong className="text-slate-900">1.</strong> Scan with phone
-                </div>
-                <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] px-2 py-2">
-                  <strong className="text-slate-900">2.</strong> Pick language
-                </div>
-                <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] px-2 py-2">
-                  <strong className="text-slate-900">3.</strong> Tap Received
-                </div>
-              </div>
-
-              <div className="my-5 p-4 rounded-2xl bg-white border border-[#EAE7E1] shadow-sm">
-                <QRCodeSVG
-                  value={qrFullUrl}
-                  size={172}
-                  bgColor="#FFFFFF"
-                  fgColor="#0F172A"
-                  level="M"
-                />
-              </div>
-
-              <Link
-                href={qrPath}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-[#EAE7E1] bg-[#FAF9F7] hover:bg-slate-100 text-xs font-semibold text-slate-800 transition-colors"
+            {/* RIGHT: Tilted QR Handoff Card */}
+            <div className="lg:col-span-5">
+              <TiltedCard
+                containerWidth="100%"
+                imageWidth="100%"
+                containerHeight={420}
+                imageHeight={420}
+                rotateAmplitude={6}
+                scaleOnHover={1.01}
+                glare={0.14}
+                glareColor="#D94E28"
+                flipOnClick={false}
+                showTooltip={false}
+                radius={18}
               >
-                Open Mobile View
-                <ExternalLink className="w-3.5 h-3.5" />
-              </Link>
+                <div className="relative h-full w-full rounded-[18px] bg-white border border-[#EAE7E1] p-6 shadow-card flex flex-col items-center justify-between text-center overflow-hidden">
+                  <BorderBeam
+                    duration={9}
+                    colorFrom="#D94E28"
+                    colorTo="#10B981"
+                    borderWidth={1.2}
+                  />
 
-              <p className="mt-3 text-xs text-slate-500">
-                Works in English, తెలుగు, and हिन्दी — no app required.
-              </p>
+                  <div className="relative z-10 w-full flex flex-col items-center">
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold mb-2.5">
+                      <QrCode className="w-3.5 h-3.5" />
+                      Shelter Warden QR Handoff
+                    </div>
+
+                    <h3 className="font-display text-lg font-bold text-slate-900">
+                      Confirm delivery on a phone
+                    </h3>
+
+                    <div className="mt-3 grid grid-cols-3 gap-2 w-full text-[11px] text-slate-600">
+                      <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] px-2 py-1.5">
+                        <strong className="text-slate-900">1.</strong> Scan
+                        phone
+                      </div>
+                      <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] px-2 py-1.5">
+                        <strong className="text-slate-900">2.</strong> Language
+                      </div>
+                      <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] px-2 py-1.5">
+                        <strong className="text-slate-900">3.</strong> Tap
+                        Received
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="relative z-10 p-3.5 rounded-2xl bg-white border border-[#EAE7E1] shadow-sm">
+                    <QRCodeSVG
+                      value={qrFullUrl}
+                      size={168}
+                      bgColor="#FFFFFF"
+                      fgColor="#0F172A"
+                      level="M"
+                    />
+                  </div>
+
+                  <div className="relative z-10 flex flex-col items-center gap-2">
+                    <Link
+                      href={qrPath}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-[#EAE7E1] bg-[#FAF9F7] hover:bg-slate-100 text-xs font-semibold text-slate-800 transition-colors"
+                    >
+                      Open Mobile View
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </Link>
+
+                    <p className="text-[11px] text-slate-500">
+                      Works in English, తెలుగు, and हिन्दी &mdash; no app
+                      required.
+                    </p>
+                  </div>
+                </div>
+              </TiltedCard>
             </div>
           </div>
         )}
@@ -674,7 +767,7 @@ export default function TrackDeliveryPage() {
             </div>
 
             {/* 3-Tab Segmented Switcher */}
-            <div className="inline-flex items-center p-1 rounded-full bg-white border border-[#EAE7E1] shadow-sm self-start">
+            <div className="inline-flex items-center p-1 rounded-full bg-white border border-[#EAE7E1] shadow-sm self-start overflow-x-auto max-w-full">
               {(
                 [
                   { id: "history", label: "Delivery History", icon: History },
@@ -697,7 +790,7 @@ export default function TrackDeliveryPage() {
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveTab(tab.id)}
-                    className={`relative px-3.5 py-2 rounded-full text-xs font-semibold transition-colors flex items-center gap-1.5 ${
+                    className={`relative px-3.5 py-2 rounded-full text-xs font-semibold transition-colors flex items-center gap-1.5 shrink-0 ${
                       active
                         ? "text-slate-900"
                         : "text-slate-500 hover:text-slate-800"
@@ -864,23 +957,66 @@ export default function TrackDeliveryPage() {
                 </div>
               )}
 
-              {/* Visual Pipeline Diagram */}
-              <div className="rounded-2xl bg-[#FAF9F7] border border-[#EAE7E1] p-4 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold text-slate-700">
-                <span className="px-3 py-1.5 rounded-full bg-white border border-[#EAE7E1]">
-                  1. Saved in DynamoDB
-                </span>
-                <ArrowRight className="w-4 h-4 text-slate-400" />
-                <span className="px-3 py-1.5 rounded-full bg-white border border-[#EAE7E1]">
-                  2. SQS Queue
-                </span>
-                <ArrowRight className="w-4 h-4 text-slate-400" />
-                <span className="px-3 py-1.5 rounded-full bg-white border border-[#EAE7E1]">
-                  3. Background Worker
-                </span>
-                <ArrowRight className="w-4 h-4 text-slate-400" />
-                <span className="px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800">
-                  4. Amazon SNS Alert Sent
-                </span>
+              {/* Visual Pipeline Diagram with Animated Flowing Packet Dots */}
+              <div className="rounded-2xl bg-[#0B0A09] text-white border border-white/10 p-5">
+                <div className="grid grid-cols-1 md:grid-cols-7 items-center gap-2 text-xs font-semibold">
+                  <div className="md:col-span-1 rounded-xl bg-white/10 border border-white/15 px-3 py-2.5 text-center">
+                    1. Saved
+                  </div>
+
+                  <div className="hidden md:flex items-center justify-center relative h-6">
+                    <div className="w-full h-px bg-white/20" />
+                    <motion.span
+                      animate={{ x: [-18, 18] }}
+                      transition={{
+                        duration: 1.4,
+                        repeat: Infinity,
+                        ease: "linear",
+                      }}
+                      className="w-2 h-2 rounded-full bg-[#F59E0B] absolute"
+                    />
+                  </div>
+
+                  <div className="md:col-span-1 rounded-xl bg-white/10 border border-white/15 px-3 py-2.5 text-center">
+                    2. Queue
+                  </div>
+
+                  <div className="hidden md:flex items-center justify-center relative h-6">
+                    <div className="w-full h-px bg-white/20" />
+                    <motion.span
+                      animate={{ x: [-18, 18] }}
+                      transition={{
+                        duration: 1.4,
+                        delay: 0.4,
+                        repeat: Infinity,
+                        ease: "linear",
+                      }}
+                      className="w-2 h-2 rounded-full bg-[#D94E28] absolute"
+                    />
+                  </div>
+
+                  <div className="md:col-span-1 rounded-xl bg-white/10 border border-white/15 px-3 py-2.5 text-center">
+                    3. Worker
+                  </div>
+
+                  <div className="hidden md:flex items-center justify-center relative h-6">
+                    <div className="w-full h-px bg-white/20" />
+                    <motion.span
+                      animate={{ x: [-18, 18] }}
+                      transition={{
+                        duration: 1.4,
+                        delay: 0.8,
+                        repeat: Infinity,
+                        ease: "linear",
+                      }}
+                      className="w-2 h-2 rounded-full bg-emerald-400 absolute"
+                    />
+                  </div>
+
+                  <div className="md:col-span-1 rounded-xl bg-emerald-500/20 border border-emerald-400/30 text-emerald-200 px-3 py-2.5 text-center">
+                    4. Alert Sent
+                  </div>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -891,7 +1027,9 @@ export default function TrackDeliveryPage() {
                   </div>
                 </div>
                 <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] p-4">
-                  <div className="text-xs text-slate-500">Currently Sending</div>
+                  <div className="text-xs text-slate-500">
+                    Currently Sending
+                  </div>
                   <div className="mt-1 font-display text-2xl font-bold text-slate-900">
                     {queueHealth?.messagesInFlight ?? 0}
                   </div>
@@ -914,8 +1052,8 @@ export default function TrackDeliveryPage() {
 
               {queueHealth?.lastAsyncSnsMessageId && (
                 <div className="font-mono text-[11px] text-slate-500">
-                  Last SNS MessageId: {queueHealth.lastAsyncSnsMessageId} ·
-                  Worker: {queueHealth.workerFunction}
+                  Last SNS MessageId: {queueHealth.lastAsyncSnsMessageId}{" "}
+                  &middot; Worker: {queueHealth.workerFunction}
                 </div>
               )}
             </div>
@@ -935,7 +1073,7 @@ export default function TrackDeliveryPage() {
                   </p>
                 </div>
                 <span className="px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
-                  ~₹430 / 10k pledges (Post-Free-Tier ~$10.60)
+                  ~₹430 / 10k donations (Post-Free-Tier ~$10.60)
                 </span>
               </div>
 

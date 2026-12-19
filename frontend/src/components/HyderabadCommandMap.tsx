@@ -110,9 +110,9 @@ export default function HyderabadCommandMap({
       const priorityLabel = isFulfilled
         ? "Covered"
         : s.urgencyScore >= 68
-        ? "Critical"
+        ? "Needs help urgently"
         : s.urgencyScore >= 48
-        ? "High"
+        ? "High need"
         : "Moderate";
 
       const radius = isFulfilled ? 8.5 : Math.min(18, 9.5 + s.remainingNeed * 0.75);
@@ -144,7 +144,7 @@ export default function HyderabadCommandMap({
             <span style="font-size:11px;padding:2px 8px;border-radius:999px;background:${color}18;color:${color};font-weight:600;">${priorityLabel}</span>
           </div>
           <div style="color:#475569;font-size:12px;line-height:1.5;">
-            <strong>${s.remainingNeed}</strong> winter kits still needed (${covered}/${s.totalCapacity} covered)<br/>
+            <strong>${s.remainingNeed}</strong> blankets &amp; jackets needed (${covered}/${s.totalCapacity} covered)<br/>
             <strong>${s.vulnerableCount}</strong> residents staying tonight &middot; ${s.distanceKm} km from ${s.nearestHostel}<br/>
             Priority score: <strong>${s.urgencyScore}/100</strong> at ${s.effectiveTempC}&deg;C
           </div>
@@ -179,7 +179,7 @@ export default function HyderabadCommandMap({
         .bindPopup(
           `<div style="font-family:var(--font-sans),sans-serif;font-size:12px;">
             <strong>${d.route}</strong><br/>
-            <span style="color:#475569;">Volunteer: ${d.volunteerName || "Assigned"} &middot; ${d.quantity ?? 1} kits (${d.status})</span>
+            <span style="color:#475569;">Volunteer: ${d.volunteerName || "Assigned"} &middot; ${d.quantity ?? 1} warm items (${d.status})</span>
           </div>`
         )
         .addTo(group);
