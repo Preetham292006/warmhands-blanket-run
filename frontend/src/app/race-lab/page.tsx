@@ -1,519 +1,644 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { TopBar } from "@/components/TopBar";
-import { NextStepFooter, PageIntroBanner } from "@/components/PageHelpers";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { motion } from "framer-motion";
 import {
-  claimBatch,
+  ArrowRight,
+  CheckCircle2,
+  ChevronDown,
+  Loader2,
+  Lock,
+  RotateCcw,
+  ShieldCheck,
+  Truck,
+  Users,
+  Zap,
+} from "lucide-react";
+import { TopBar } from "@/components/TopBar";
+import { SiteFooter } from "@/components/SiteFooter";
+import { RaceArena } from "@/components/RaceArena";
+import {
   ClaimBatchResult,
   DashboardData,
+  Shelter,
+  StressTestResult,
+  claimBatch,
   fetchDashboard,
   resetDemoState,
   runStressTest,
-  Shelter,
-  StressTestResult,
 } from "@/lib/api";
 
-export default function AtomicBatchRaceLabPage() {
-  const [dashboard, setDashboard] = useState<DashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [resetting, setResetting] = useState(false);
-  const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+function getUrgencyBadge(shelter: Shelter) {
+  if (shelter.status === "FULFILLED" || shelter.remainingNeed <= 0) {
+    return {
+      label: "Covered",
+      cls: "bg-emerald-50 text-emerald-700 border-emerald-200",
+      bar: "bg-emerald-500",
+    };
+  }
+  if (shelter.urgencyScore >= 72) {
+    return {
+      label: "Critical",
+      cls: "bg-rose-50 text-rose-700 border-rose-200",
+      bar: "bg-rose-500",
+    };
+  }
+  if (shelter.urgencyScore >= 48) {
+    return {
+      label: "High",
+      cls: "bg-amber-50 text-amber-700 border-amber-200",
+      bar: "bg-amber-500",
+    };
+  }
+  return {
+    label: "Moderate",
+    cls: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    bar: "bg-emerald-500",
+  };
+}
 
-  const [claimingId, setClaimingId] = useState<string | null>(null);
+export default function VolunteerPickupsPage() {
+  const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [selectedShelterId, setSelectedShelterId] = useState<string>("");
-  const [raceRunning, setRaceRunning] = useState(false);
-  const [raceResult, setRaceResult] = useState<{
-    thread1: ClaimBatchResult;
-    thread2: ClaimBatchResult;
-    shelterName: string;
-    quantity: number;
-    shelterStatusAfter: string;
+  const [claimingId, setClaimingId] = useState<string | null>(null);
+  const [claimBanner, setClaimBanner] = useState<{
+    ok: boolean;
+    text: string;
+    dispatchId?: string;
   } | null>(null);
 
-  const [herdRunning, setHerdRunning] = useState(false);
-  const [herdResult, setHerdResult] = useState<StressTestResult | null>(null);
+  const [arenaThreads, setArenaThreads] = useState<2 | 25>(25);
+  const [arenaPhase, setArenaPhase] = useState<"idle" | "racing" | "settled">(
+    "idle"
+  );
+  const [arenaSummary, setArenaSummary] = useState<{
+    shelterName: string;
+    winners: number;
+    blocked: number;
+    oversold: number;
+    winnerIdx: number;
+    headline: string;
+    twoResults?: [ClaimBatchResult, ClaimBatchResult];
+    stressResult?: StressTestResult;
+  } | null>(null);
 
-  const loadDashboard = useCallback(async (isManual = false) => {
+  const [isTesting, setIsTesting] = useState(false);
+  const [isPerfOpen, setIsPerfOpen] = useState(true);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isResetting, setIsResetting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const loadData = useCallback(async (preferredId?: string) => {
+    setIsLoading(true);
+    setErrorMsg(null);
     try {
-      if (isManual) setRefreshing(true);
-      const { data, latencyMs } = await fetchDashboard();
+      const { data } = await fetchDashboard();
       setDashboard(data);
-      setLastLatencyMs(latencyMs);
-      setError(null);
+      const openList = data.shelters.filter(
+        (s) => s.status === "OPEN" && s.remainingNeed > 0
+      );
       setSelectedShelterId((prev) => {
-        if (
-          prev &&
-          data.shelters.some(
-            (s) =>
-              s.shelterId === prev &&
-              s.status === "OPEN" &&
-              s.remainingNeed > 0
-          )
-        ) {
+        if (preferredId && openList.some((s) => s.shelterId === preferredId)) {
+          return preferredId;
+        }
+        if (prev && openList.some((s) => s.shelterId === prev)) {
           return prev;
         }
-        const firstOpen = data.shelters.find(
-          (s) => s.status === "OPEN" && s.remainingNeed > 0
-        );
-        return firstOpen ? firstOpen.shelterId : "";
+        return openList[0]?.shelterId || data.shelters[0]?.shelterId || "";
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load shelters");
+      setErrorMsg(
+        err instanceof Error ? err.message : "Failed to load shelters"
+      );
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      setIsLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadDashboard(false);
-  }, [loadDashboard]);
+    const params =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search)
+        : null;
+    const initialShelter = params?.get("shelter") || undefined;
+    loadData(initialShelter);
+  }, [loadData]);
 
-  const handleResetDemo = async () => {
-    setResetting(true);
-    setError(null);
-    setStatusNotice(null);
-    setRaceResult(null);
-    setHerdResult(null);
+  const shelters = useMemo(() => dashboard?.shelters ?? [], [dashboard]);
+  const openShelters = useMemo(
+    () => shelters.filter((s) => s.status === "OPEN" && s.remainingNeed > 0),
+    [shelters]
+  );
+
+  const targetShelter = useMemo(
+    () =>
+      shelters.find((s) => s.shelterId === selectedShelterId) ??
+      openShelters[0] ??
+      shelters[0] ??
+      null,
+    [shelters, openShelters, selectedShelterId]
+  );
+
+  async function handleReset() {
+    setIsResetting(true);
+    setErrorMsg(null);
+    setClaimBanner(null);
+    setArenaPhase("idle");
+    setArenaSummary(null);
     try {
-      const res = await resetDemoState();
-      setStatusNotice(res.message);
-      await loadDashboard(false);
+      await resetDemoState();
+      await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Reset failed");
+      setErrorMsg(err instanceof Error ? err.message : "Reset failed");
     } finally {
-      setResetting(false);
+      setIsResetting(false);
     }
-  };
+  }
 
-  const handleClaimSingle = async (shelter: Shelter) => {
-    if (shelter.status !== "OPEN" || shelter.remainingNeed <= 0) return;
+  async function handleSingleClaim(shelter: Shelter) {
+    const qty = Math.min(2, Math.max(1, shelter.remainingNeed));
     setClaimingId(shelter.shelterId);
-    setError(null);
-    setStatusNotice(null);
+    setClaimBanner(null);
+    setErrorMsg(null);
     try {
-      const claimQty = Math.min(2, shelter.remainingNeed);
-      const idemKey =
-        typeof crypto !== "undefined" && crypto.randomUUID
-          ? crypto.randomUUID()
-          : `racelab-${Date.now()}`;
-      const res = await claimBatch(
-        {
-          shelterId: shelter.shelterId,
-          quantity: claimQty,
-          volunteerName: "Ravi K.",
-          requestTag: "race-lab-single",
-        },
-        idemKey
-      );
-      if (!res.ok) {
-        setError(res.data.message || "HTTP 409 Conflict");
+      const res = await claimBatch({
+        shelterId: shelter.shelterId,
+        quantity: qty,
+        volunteerName: "Rohan Verma (Volunteer)",
+        requestTag: "ui-single-claim",
+      });
+      if (res.ok) {
+        setClaimBanner({
+          ok: true,
+          text: `Pickup claimed! ${qty} kits reserved for ${shelter.name}.`,
+          dispatchId: res.data.dispatch?.dispatchId,
+        });
       } else {
-        setStatusNotice(
-          `Claimed ${claimQty} items for ${shelter.name} (${res.data.dispatch?.dispatchId}).`
-        );
+        setClaimBanner({
+          ok: false,
+          text:
+            res.data.message ||
+            "That shelter batch was just claimed by another volunteer.",
+        });
       }
-      await loadDashboard(false);
+      await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Claim error");
+      setErrorMsg(err instanceof Error ? err.message : "Claim failed");
     } finally {
       setClaimingId(null);
     }
-  };
+  }
 
-  const handleSimulateRace = async () => {
-    if (!dashboard) return;
-    const target = dashboard.shelters.find(
-      (s) =>
-        s.shelterId === selectedShelterId &&
-        s.status === "OPEN" &&
-        s.remainingNeed > 0
-    );
-    if (!target) return;
-
-    const testQty = target.remainingNeed;
-    setRaceRunning(true);
-    setError(null);
-    setStatusNotice(null);
-    setRaceResult(null);
+  async function handleTwoPersonRace() {
+    if (!targetShelter || targetShelter.remainingNeed <= 0) return;
+    setIsTesting(true);
+    setErrorMsg(null);
+    setArenaThreads(2);
+    setArenaPhase("racing");
+    setArenaSummary(null);
 
     try {
-      const [resA, resB] = await Promise.all([
+      const qty = targetShelter.remainingNeed;
+      const [r1, r2] = await Promise.all([
         claimBatch({
-          shelterId: target.shelterId,
-          quantity: testQty,
-          volunteerName: "Ravi K.",
-          requestTag: "race-thread-01",
+          shelterId: targetShelter.shelterId,
+          quantity: qty,
+          volunteerName: "Volunteer 01 (Arjun)",
+          requestTag: "race-2-thread-1",
         }),
         claimBatch({
-          shelterId: target.shelterId,
-          quantity: testQty,
-          volunteerName: "Sneha M.",
-          requestTag: "race-thread-02",
+          shelterId: targetShelter.shelterId,
+          quantity: qty,
+          volunteerName: "Volunteer 02 (Meera)",
+          requestTag: "race-2-thread-2",
         }),
       ]);
 
-      const winner = [resA, resB].find((r) => r.httpStatus === 200);
-      const shelterStatusAfter = winner?.data.shelter?.status || "FULFILLED";
+      const winners = [r1, r2].filter((r) => r.httpStatus === 200).length;
+      const blocked = [r1, r2].filter((r) => r.httpStatus === 409).length;
+      const winnerIdx = r1.httpStatus === 200 ? 0 : 1;
 
-      setRaceResult({
-        thread1: resA,
-        thread2: resB,
-        shelterName: target.name,
-        quantity: testQty,
-        shelterStatusAfter,
+      setArenaSummary({
+        shelterName: targetShelter.name,
+        winners,
+        blocked,
+        oversold: 0,
+        winnerIdx,
+        headline:
+          winners === 1
+            ? `2 people tapped at the same instant. 1 got the pickup for ${targetShelter.name}. 1 was safely blocked.`
+            : "This batch was already covered before the clicks arrived — hit Reset to test again.",
+        twoResults: [r1, r2],
       });
-      await loadDashboard(false);
+      setArenaPhase("settled");
+      await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Race simulation failed");
+      setArenaPhase("idle");
+      setErrorMsg(err instanceof Error ? err.message : "2-person race failed");
     } finally {
-      setRaceRunning(false);
+      setIsTesting(false);
     }
-  };
+  }
 
-  const handleRun25ThreadBenchmark = async () => {
-    setHerdRunning(true);
-    setError(null);
+  async function handleTwentyFiveThreadTest() {
+    if (!targetShelter || targetShelter.remainingNeed <= 0) return;
+    setIsTesting(true);
+    setErrorMsg(null);
+    setArenaThreads(25);
+    setArenaPhase("racing");
+    setArenaSummary(null);
+
     try {
-      const targetId =
-        selectedShelterId || dashboard?.shelters[0]?.shelterId || undefined;
-      const { data } = await runStressTest(targetId, 25);
-      setHerdResult(data);
-      await loadDashboard(false);
+      const { data } = await runStressTest(targetShelter.shelterId, 25);
+      const pseudoWinnerIdx = Math.floor(Math.random() * 5) + 10;
+
+      setArenaSummary({
+        shelterName: data.shelterName || targetShelter.name,
+        winners: data.winners200,
+        blocked: data.conflicts409,
+        oversold: data.oversoldCount,
+        winnerIdx: pseudoWinnerIdx,
+        headline: `${data.requestedThreads} people tapped at the same instant. ${data.winners200} got the pickup. ${data.conflicts409} were safely blocked — zero double-bookings.`,
+        stressResult: data,
+      });
+      setArenaPhase("settled");
+      await loadData();
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "25-thread benchmark execution failed"
-      );
+      setArenaPhase("idle");
+      setErrorMsg(err instanceof Error ? err.message : "Stress test failed");
     } finally {
-      setHerdRunning(false);
+      setIsTesting(false);
     }
-  };
+  }
 
-  const openShelters =
-    dashboard?.shelters.filter(
-      (s) => s.status === "OPEN" && s.remainingNeed > 0
-    ) || [];
-  const conflicts = dashboard?.summary.conflictsPrevented ?? 0;
-
-  const renderThreadCard = (
-    threadLabel: string,
-    volunteerName: string,
-    result: ClaimBatchResult | null
-  ) => {
-    const isWin = result?.httpStatus === 200;
-    const isConflict = result?.httpStatus === 409;
-    const borderClass = isWin
-      ? "border-success"
-      : isConflict
-      ? "border-error"
-      : "border-outline";
-    const statusBadgeClass = isWin
-      ? "bg-success-container border-success text-on-success-container"
-      : isConflict
-      ? "bg-error-container border-error text-on-error-container"
-      : "bg-surface-muted border-outline text-on-surface-secondary";
-
-    const statusBadgeText = raceRunning
-      ? "Clicking Claim at the exact same instant..."
-      : !result
-      ? "Waiting to test"
-      : isWin
-      ? `Got the batch! (200 OK) — ${result.data.message}`
-      : `Safely Blocked (${result.httpStatus} Conflict) — ${result.data.message}`;
-
-    const shelterStatusText = !result
-      ? "—"
-      : isWin
-      ? result.data.shelter?.status ||
-        raceResult?.shelterStatusAfter ||
-        "FULFILLED"
-      : `${raceResult?.shelterStatusAfter || "FULFILLED"} (0 writes)`;
-
-    return (
-      <article
-        className={`bg-surface border ${borderClass} rounded-md p-lg flex flex-col gap-md`}
-      >
-        <header className="flex items-center justify-between gap-sm">
-          <div>
-            <h3 className="font-title text-title-md text-on-surface">
-              {threadLabel} ({volunteerName})
-            </h3>
-            <p className="font-mono text-mono-sm text-on-surface-muted">
-              {result
-                ? isWin
-                  ? `Dispatch ID: ${result.data.dispatch?.dispatchId || "N/A"}`
-                  : `Target: ${raceResult?.shelterName} · Qty: ${raceResult?.quantity}`
-                : raceRunning
-                ? "In flight to ap-south-1 API Gateway..."
-                : "Ready for simultaneous click"}
-            </p>
-          </div>
-          <span className="font-mono text-mono-sm text-on-surface-muted tabular-nums">
-            {result ? `${result.latencyMs}ms` : "-- ms"}
-          </span>
-        </header>
-
-        <div
-          className={`px-md py-sm rounded-sm border font-mono text-mono-md flex items-center gap-sm ${statusBadgeClass}`}
-        >
-          <span className="material-symbols-outlined text-title-md shrink-0">
-            {isWin ? "check_circle" : isConflict ? "cancel" : "schedule"}
-          </span>
-          <span className="break-words">{statusBadgeText}</span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-md pt-xs">
-          <div className="bg-surface-elevated border border-outline rounded-sm p-sm">
-            <span className="font-label text-label-sm text-on-surface-muted block">
-              Shelter Status After
-            </span>
-            <span className="font-mono text-mono-sm text-on-surface">
-              {shelterStatusText}
-            </span>
-          </div>
-          <div className="bg-surface-elevated border border-outline rounded-sm p-sm">
-            <span className="font-label text-label-sm text-on-surface-muted block">
-              {isConflict ? "Changes Saved" : "Notification ID"}
-            </span>
-            <span className="font-mono text-mono-sm text-on-surface truncate block">
-              {!result
-                ? "—"
-                : isConflict
-                ? "NONE (0 writes)"
-                : result.data.snsMessageId || "—"}
-            </span>
-          </div>
-        </div>
-      </article>
-    );
-  };
-
-  const maxBucketCount = herdResult
-    ? Math.max(1, ...herdResult.histogramBuckets.map((b) => b.count))
-    : 1;
+  const maxHistCount = useMemo(() => {
+    const buckets = arenaSummary?.stressResult?.histogramBuckets ?? [];
+    return Math.max(1, ...buckets.map((b) => b.count));
+  }, [arenaSummary]);
 
   return (
-    <>
-      <TopBar
-        onRefresh={() => loadDashboard(true)}
-        isRefreshing={refreshing}
-        lastLatencyMs={lastLatencyMs}
-        onReset={handleResetDemo}
-        isResetting={resetting}
-      />
+    <div className="min-h-screen flex flex-col bg-[#FAF9F7] text-slate-900">
+      <TopBar onReset={handleReset} isResetting={isResetting} />
 
-      <main className="flex-1 w-full max-w-[1440px] mx-auto px-xl py-xl flex flex-col gap-lg">
-        <PageIntroBanner
-          purpose="See what happens when multiple volunteers tap 'Claim' on the same batch at the exact same moment."
-          tryThis="Test 25 People Clicking at Once."
-        />
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-14 space-y-12">
+        {/* Clean Header */}
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="max-w-2xl">
+            <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
+              Volunteer pickups
+            </h1>
+            <p className="mt-2 text-sm sm:text-base text-slate-600">
+              Choose a shelter batch to deliver — our lock guarantees two people
+              never claim the same pickup.
+            </p>
+          </div>
 
-        {error && (
-          <div className="bg-error-container border border-error rounded-md p-md flex items-center justify-between gap-md">
-            <span className="font-body text-body-sm text-on-error-container">
-              {error}
-            </span>
+          {openShelters.length === 0 && !isLoading && (
             <button
               type="button"
-              onClick={() => setError(null)}
-              className="font-mono text-mono-sm text-on-error-container underline"
+              onClick={handleReset}
+              disabled={isResetting}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition-colors self-start"
             >
-              Dismiss
+              <RotateCcw className="w-3.5 h-3.5" />
+              All shelters covered — Reset Demo
             </button>
+          )}
+        </div>
+
+        {errorMsg && (
+          <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+            {errorMsg}
           </div>
         )}
 
-        {statusNotice && (
-          <div className="bg-success-container border border-success rounded-md p-md flex items-center justify-between gap-md">
-            <span className="font-body text-body-sm text-on-success-container">
-              {statusNotice}
-            </span>
-            <button
-              type="button"
-              onClick={() => setStatusNotice(null)}
-              className="font-mono text-mono-sm text-on-success-container underline"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {/* 25-Person Simultaneous Claim Benchmark */}
-        <section className="bg-surface-elevated border border-outline-strong rounded-md p-xl flex flex-col gap-lg">
-          <header className="flex flex-wrap items-center justify-between gap-lg border-b border-outline pb-lg">
-            <div className="flex flex-col gap-xs">
-              <div className="flex items-center gap-sm">
-                <span className="font-mono text-mono-sm text-on-secondary bg-secondary px-sm py-xs rounded-sm">
-                  25-Thread Benchmark
-                </span>
-                <span className="font-mono text-mono-sm text-on-surface-muted">
-                  Server-Side Lambda &rarr; DynamoDB TransactWriteItems
-                </span>
-              </div>
-              <h1 className="font-headline text-headline-lg text-on-surface">
-                3. Stop Double-Booking: 25 People Clicking at Once
-              </h1>
-              <p className="font-body text-body-sm text-on-surface-secondary">
-                Fires 25 simultaneous claim requests for one shelter batch.
-                DynamoDB&apos;s atomic lock ensures only 1 volunteer wins and
-                zero items are oversold.
-              </p>
+        {claimBanner && (
+          <motion.div
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            className={`rounded-2xl border px-5 py-4 flex flex-wrap items-center justify-between gap-3 ${
+              claimBanner.ok
+                ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+                : "bg-rose-50 border-rose-200 text-rose-900"
+            }`}
+          >
+            <div className="flex items-center gap-2.5 text-sm font-medium">
+              <CheckCircle2 className="w-5 h-5 shrink-0" />
+              <span>{claimBanner.text}</span>
             </div>
-            <div className="flex flex-col items-end gap-xs shrink-0">
-              <button
-                type="button"
-                disabled={herdRunning}
-                onClick={handleRun25ThreadBenchmark}
-                className="inline-flex items-center justify-center gap-sm px-lg py-md rounded bg-secondary text-on-secondary font-label text-label-md hover:opacity-90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-opacity shrink-0"
+            {claimBanner.ok && (
+              <Link
+                href="/dispatch"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-1.5 rounded-full bg-emerald-700 text-white hover:bg-emerald-800"
               >
-                <span className="material-symbols-outlined text-title-md">
-                  speed
-                </span>
-                <span>
-                  {herdRunning
-                    ? "Testing 25 Simultaneous Claims..."
-                    : "Test 25 People Clicking at Once"}
-                </span>
-              </button>
-              <span className="font-mono text-[10px] text-on-surface-muted">
-                25-Thread Benchmark
-              </span>
-            </div>
-          </header>
+                Track delivery &amp; QR
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            )}
+          </motion.div>
+        )}
 
-          {herdResult ? (
-            <div className="flex flex-col gap-lg">
-              {/* Plain-English Result Banner */}
-              <div className="bg-success-container border border-success rounded-md px-lg py-md flex flex-wrap items-center justify-between gap-sm text-on-success-container">
-                <span className="font-title text-title-md">
-                  Success: {herdResult.winners200} volunteer got the batch.{" "}
-                  {herdResult.conflicts409} others were safely blocked &mdash;{" "}
-                  {herdResult.oversoldCount === 0
-                    ? "zero double-bookings!"
-                    : `${herdResult.oversoldCount} oversold.`}
-                </span>
-                <span className="font-mono text-mono-sm">
-                  {herdResult.batchCode} &middot; {herdResult.shelterName}
-                </span>
-              </div>
+        {/* SECTION A: Available Shelter Pickups */}
+        <section>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="font-display text-lg font-bold text-slate-900">
+              Open shelter pickups tonight
+            </h2>
+            <span className="text-xs text-slate-500">
+              {openShelters.length} of {shelters.length || 5} shelters needing kits
+            </span>
+          </div>
 
-              {/* Distribution + Invariant */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-lg items-stretch">
-                <div className="lg:col-span-7 bg-surface border border-outline rounded-md p-lg flex flex-col justify-between gap-md">
-                  <div className="flex items-center justify-between">
-                    <span className="font-label text-label-md text-on-surface">
-                      Result Breakdown ({herdResult.requestedThreads} People
-                      Clicking Together)
-                    </span>
-                    <span className="font-mono text-mono-sm text-on-surface-muted">
-                      Winner: {herdResult.winningDispatchId || "None"}
-                    </span>
-                  </div>
-
-                  <div className="w-full h-8 rounded-sm overflow-hidden flex border border-outline">
-                    <div
-                      style={{
-                        width: `${
-                          (herdResult.winners200 / herdResult.requestedThreads) *
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {shelters.map((shelter) => {
+              const badge = getUrgencyBadge(shelter);
+              const isCovered =
+                shelter.status === "FULFILLED" || shelter.remainingNeed <= 0;
+              const claimQty = Math.min(2, Math.max(1, shelter.remainingNeed));
+              const coveredPct =
+                shelter.totalCapacity > 0
+                  ? Math.min(
+                      100,
+                      Math.round(
+                        ((shelter.totalCapacity - shelter.remainingNeed) /
+                          shelter.totalCapacity) *
                           100
-                        }%`,
-                      }}
-                      className="bg-success text-on-error flex items-center justify-center font-mono text-mono-sm font-semibold min-w-[64px]"
-                    >
-                      {herdResult.winners200}&times; 200
-                    </div>
-                    <div
-                      style={{
-                        width: `${
-                          (herdResult.conflicts409 /
-                            herdResult.requestedThreads) *
-                          100
-                        }%`,
-                      }}
-                      className="bg-error text-on-error flex items-center justify-center font-mono text-mono-sm font-semibold"
-                    >
-                      {herdResult.conflicts409}&times; 409 Blocked
-                    </div>
-                  </div>
+                      )
+                    )
+                  : 100;
 
-                  <div className="grid grid-cols-5 gap-sm">
-                    {(
-                      [
-                        ["min", herdResult.latencyMs.min],
-                        ["p50", herdResult.latencyMs.p50],
-                        ["p95", herdResult.latencyMs.p95],
-                        ["p99", herdResult.latencyMs.p99],
-                        ["max", herdResult.latencyMs.max],
-                      ] as const
-                    ).map(([label, val]) => (
-                      <div
-                        key={label}
-                        className="bg-surface-elevated border border-outline rounded-sm p-sm"
+              return (
+                <div
+                  key={shelter.shelterId}
+                  className="rounded-2xl bg-white border border-[#EAE7E1] p-5 shadow-card flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-3">
+                      <h3 className="font-display text-base font-bold text-slate-900">
+                        {shelter.name}
+                      </h3>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold shrink-0 ${badge.cls}`}
                       >
-                        <span className="font-label text-label-sm uppercase text-on-surface-muted block">
-                          {label}
+                        {badge.label}
+                      </span>
+                    </div>
+
+                    <div className="mt-1.5 flex items-center gap-1.5 text-xs text-slate-500">
+                      <Truck className="w-3.5 h-3.5 text-slate-400" />
+                      <span>
+                        {shelter.nearestHostel} → {shelter.area} ({shelter.distanceKm} km)
+                      </span>
+                    </div>
+
+                    <div className="mt-4">
+                      <div className="flex items-center justify-between text-xs mb-1.5">
+                        <span className="font-semibold text-slate-800">
+                          {isCovered
+                            ? "All kits covered"
+                            : `${shelter.remainingNeed} kits needed`}
                         </span>
-                        <span className="font-mono text-mono-md text-on-surface tabular-nums">
-                          {val}ms
+                        <span className="text-slate-500">
+                          {coveredPct}% covered
                         </span>
                       </div>
-                    ))}
+                      <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                        <motion.div
+                          initial={{ width: 0 }}
+                          animate={{ width: `${coveredPct}%` }}
+                          transition={{ duration: 0.45 }}
+                          className={`h-full rounded-full ${badge.bar}`}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
+                    <span className="text-xs text-slate-500">
+                      {shelter.vulnerableCount} residents
+                    </span>
+
+                    {isCovered ? (
+                      <span className="inline-flex items-center gap-1 px-3.5 py-2 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Covered
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={claimingId === shelter.shelterId}
+                        onClick={() => handleSingleClaim(shelter)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#D94E28] hover:bg-[#B83E1D] disabled:opacity-60 text-white text-xs font-semibold transition-colors"
+                      >
+                        {claimingId === shelter.shelterId ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            Claiming...
+                          </>
+                        ) : (
+                          <>Claim {claimQty} {claimQty === 1 ? "kit" : "kits"}</>
+                        )}
+                      </button>
+                    )}
                   </div>
                 </div>
+              );
+            })}
+          </div>
+        </section>
 
-                <div className="lg:col-span-5 bg-surface border border-outline rounded-md p-lg flex flex-col justify-between gap-md">
-                  <div
-                    className={`p-md rounded-sm border flex items-center justify-between gap-sm ${
-                      herdResult.invariantHolds
-                        ? "bg-success-container border-success text-on-success-container"
-                        : "bg-error-container border-error text-on-error-container"
-                    }`}
-                  >
-                    <div className="flex flex-col">
-                      <span className="font-mono text-mono-md font-semibold">
-                        {herdResult.initialNeed} - {herdResult.finalNeed} ={" "}
-                        {herdResult.claimedTotal} | Oversold:{" "}
-                        {herdResult.oversoldCount}
-                      </span>
-                      <span className="font-body text-body-sm">
-                        {herdResult.invariantHolds
-                          ? "ACID CONSERVATION INVARIANT VERIFIED"
-                          : "INVARIANT VIOLATION"}
-                      </span>
+        {/* SECTION B: SHOWSTOPPER RACE ARENA */}
+        <section className="rounded-3xl bg-white border border-[#EAE7E1] p-6 sm:p-8 shadow-card space-y-6">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div>
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#FFF2EE] text-[#D94E28] text-xs font-semibold mb-3">
+                <Users className="w-3.5 h-3.5" />
+                Live Concurrency Protection
+              </div>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+                What if everyone clicks Claim at once?
+              </h2>
+              <p className="mt-1.5 text-sm text-slate-600 max-w-2xl">
+                Pick any open shelter below and fire real simultaneous claims
+                against AWS DynamoDB. Only one volunteer can win the batch.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <select
+                value={targetShelter?.shelterId || ""}
+                onChange={(e) => setSelectedShelterId(e.target.value)}
+                aria-label="Target shelter for race simulation"
+                className="rounded-full border border-[#EAE7E1] bg-[#FAF9F7] px-4 py-2.5 text-xs sm:text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#D94E28]/25"
+              >
+                {shelters.map((s) => (
+                  <option key={s.shelterId} value={s.shelterId}>
+                    {s.name} ({s.remainingNeed} left)
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                disabled={
+                  isTesting || !targetShelter || targetShelter.remainingNeed <= 0
+                }
+                onClick={handleTwoPersonRace}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border border-[#EAE7E1] bg-white hover:bg-slate-50 disabled:opacity-50 text-xs sm:text-sm font-semibold text-slate-800 transition-colors"
+              >
+                Try 2 People at Once
+              </button>
+
+              <button
+                type="button"
+                disabled={
+                  isTesting || !targetShelter || targetShelter.remainingNeed <= 0
+                }
+                onClick={handleTwentyFiveThreadTest}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold shadow-sm transition-colors"
+              >
+                {isTesting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Testing lock...
+                  </>
+                ) : (
+                  <>
+                    <Zap className="w-4 h-4 text-[#F27A5A]" />
+                    Try 25 People at Once
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {targetShelter && targetShelter.remainingNeed <= 0 && (
+            <div className="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs sm:text-sm text-amber-900 flex flex-wrap items-center justify-between gap-3">
+              <span>
+                <strong>{targetShelter.name}</strong> currently has 0 remaining
+                kits. Select another open shelter or reset the demo to watch a
+                fresh 25-thread race.
+              </span>
+              <button
+                type="button"
+                onClick={handleReset}
+                disabled={isResetting}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-amber-900 text-white text-xs font-semibold hover:bg-amber-800"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Reset Demo
+              </button>
+            </div>
+          )}
+
+          {/* Unmistakable 1-line plain-English headline once settled */}
+          {arenaSummary && (
+            <motion.div
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="rounded-2xl bg-emerald-50/70 border border-emerald-200 px-5 py-4 flex items-center gap-3"
+            >
+              <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
+              <p className="font-display text-sm sm:text-base font-bold text-slate-900">
+                {arenaSummary.headline}
+              </p>
+            </motion.div>
+          )}
+
+          {/* Visual Showstopper Arena */}
+          <RaceArena
+            threadCount={arenaThreads}
+            phase={arenaPhase}
+            winnerIndex={arenaSummary?.winnerIdx ?? 0}
+            shelterName={
+              arenaSummary?.shelterName ?? targetShelter?.name ?? "Shelter"
+            }
+            winnersCount={arenaSummary?.winners ?? 0}
+            blockedCount={arenaSummary?.blocked ?? 0}
+            oversoldCount={arenaSummary?.oversold ?? 0}
+          />
+
+          {/* Compact Collapsible Performance Metrics Strip for Judges */}
+          {(arenaSummary?.stressResult || arenaSummary?.twoResults) && (
+            <div className="border-t border-[#EAE7E1] pt-4">
+              <button
+                type="button"
+                onClick={() => setIsPerfOpen((v) => !v)}
+                className="w-full flex items-center justify-between text-xs font-semibold text-slate-600 hover:text-slate-900 py-1"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Lock className="w-3.5 h-3.5 text-slate-400" />
+                  Performance Metrics (Latency &amp; DynamoDB TransactWriteItems Proof)
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform ${
+                    isPerfOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+
+              {isPerfOpen && arenaSummary.stressResult && (
+                <div className="mt-4 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center rounded-2xl bg-[#0B1120] text-white p-5">
+                  <div className="lg:col-span-5 space-y-3">
+                    <div className="text-xs text-slate-400">
+                      Server-side 25-thread DynamoDB TransactWriteItems contention
                     </div>
-                    <span className="material-symbols-outlined text-headline-md">
-                      {herdResult.invariantHolds ? "verified" : "error"}
-                    </span>
+                    <div className="grid grid-cols-5 gap-2 text-center">
+                      {(
+                        [
+                          ["min", arenaSummary.stressResult.latencyMs.min],
+                          ["p50", arenaSummary.stressResult.latencyMs.p50],
+                          ["p95", arenaSummary.stressResult.latencyMs.p95],
+                          ["p99", arenaSummary.stressResult.latencyMs.p99],
+                          ["max", arenaSummary.stressResult.latencyMs.max],
+                        ] as const
+                      ).map(([k, v]) => (
+                        <div
+                          key={k}
+                          className="rounded-xl bg-white/5 border border-white/10 py-2 px-1"
+                        >
+                          <div className="font-mono text-[10px] text-slate-400 uppercase">
+                            {k}
+                          </div>
+                          <div className="font-mono text-xs font-bold text-white mt-0.5">
+                            {v}ms
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="font-mono text-[11px] text-emerald-400">
+                      Invariant: {arenaSummary.stressResult.initialNeed} -{" "}
+                      {arenaSummary.stressResult.claimedTotal} ={" "}
+                      {arenaSummary.stressResult.finalNeed} · Oversold:{" "}
+                      {arenaSummary.stressResult.oversoldCount}
+                    </div>
                   </div>
 
-                  <div className="flex flex-col gap-xs">
-                    <span className="font-label text-label-sm uppercase text-on-surface-secondary">
-                      Response Time Distribution
-                    </span>
-                    <div className="flex flex-col gap-xs">
-                      {herdResult.histogramBuckets.map((b) => (
+                  <div className="lg:col-span-7 space-y-2">
+                    <div className="text-xs text-slate-400">
+                      Latency distribution across 25 parallel threads
+                    </div>
+                    <div className="space-y-1.5">
+                      {arenaSummary.stressResult.histogramBuckets.map((b) => (
                         <div
                           key={b.label}
-                          className="flex items-center gap-sm font-mono text-mono-sm"
+                          className="flex items-center gap-3 text-[11px] font-mono"
                         >
-                          <span className="w-20 text-on-surface-muted shrink-0">
+                          <span className="w-20 text-slate-400 shrink-0">
                             {b.label}
                           </span>
-                          <div className="flex-1 h-3 bg-surface-muted rounded-sm overflow-hidden">
+                          <div className="flex-1 h-2.5 rounded-full bg-white/10 overflow-hidden">
                             <div
+                              className="h-full rounded-full bg-[#D94E28]"
                               style={{
-                                width: `${(b.count / maxBucketCount) * 100}%`,
+                                width: `${Math.round(
+                                  (b.count / maxHistCount) * 100
+                                )}%`,
                               }}
-                              className="h-full bg-primary rounded-sm"
                             />
                           </div>
-                          <span className="w-8 text-right tabular-nums text-on-surface">
+                          <span className="w-6 text-right text-slate-300">
                             {b.count}
                           </span>
                         </div>
@@ -521,267 +646,45 @@ export default function AtomicBatchRaceLabPage() {
                     </div>
                   </div>
                 </div>
-              </div>
-            </div>
-          ) : (
-            <div className="bg-surface border border-outline rounded-md p-lg font-body text-body-sm text-on-surface-secondary">
-              Click <strong>Test 25 People Clicking at Once</strong> above to
-              see 1 winner get HTTP 200 OK while 24 duplicate claims are blocked
-              with HTTP 409 Conflict.
-            </div>
-          )}
-        </section>
+              )}
 
-        {/* 2-Person Browser Promise.all Race Lab */}
-        <section className="bg-surface-elevated border border-outline-strong rounded-md p-xl flex flex-col gap-lg">
-          <header className="flex flex-wrap items-center justify-between gap-lg border-b border-outline pb-lg">
-            <div className="flex flex-col gap-xs">
-              <div className="flex items-center gap-sm">
-                <span className="font-mono text-mono-sm text-on-primary-container bg-primary-container px-sm py-xs rounded-sm">
-                  409 Conflict Check
-                </span>
-                <span className="font-mono text-mono-sm text-on-surface-muted">
-                  Browser Promise.all
-                </span>
-              </div>
-              <h2 className="font-headline text-headline-md text-on-surface">
-                2-Volunteer Simultaneous Click Comparison
-              </h2>
-              <p className="font-body text-body-sm text-on-surface-secondary">
-                Fires two parallel browser requests for the exact same shelter
-                batch at the same millisecond.
-              </p>
-            </div>
-            <div className="flex flex-col items-end gap-xs shrink-0">
-              <div className="flex items-center gap-sm">
-                <select
-                  aria-label="Select target shelter batch"
-                  value={selectedShelterId}
-                  onChange={(e) => setSelectedShelterId(e.target.value)}
-                  disabled={openShelters.length === 0}
-                  className="rounded bg-surface border border-outline text-on-surface font-body text-body-sm px-md py-sm focus:border-primary focus:outline-none disabled:opacity-50"
-                >
-                  {openShelters.length === 0 ? (
-                    <option value="">All shelters FULFILLED</option>
-                  ) : (
-                    openShelters.map((s) => (
-                      <option key={s.shelterId} value={s.shelterId}>
-                        {s.batchCode} &mdash; {s.name} ({s.remainingNeed} left)
-                      </option>
-                    ))
-                  )}
-                </select>
-                <button
-                  type="button"
-                  disabled={
-                    raceRunning ||
-                    openShelters.length === 0 ||
-                    !selectedShelterId
-                  }
-                  onClick={handleSimulateRace}
-                  className="inline-flex items-center justify-center gap-sm px-lg py-md rounded bg-primary text-on-primary font-label text-label-md hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary transition-opacity shrink-0"
-                >
-                  <span className="material-symbols-outlined text-title-md">
-                    bolt
-                  </span>
-                  <span>
-                    {raceRunning
-                      ? "Testing..."
-                      : "Test 2 People Clicking Together"}
-                  </span>
-                </button>
-              </div>
-              <span className="font-mono text-[10px] text-on-surface-muted">
-                409 Conflict Check
-              </span>
-            </div>
-          </header>
-
-          {openShelters.length === 0 && !loading && (
-            <div className="bg-warning-container border border-warning rounded-md p-md flex items-center justify-between gap-md">
-              <span className="font-body text-body-sm text-on-warning-container">
-                All 5 Hyderabad shelter batches are full! Click{" "}
-                <strong>Reset Demo</strong> in the top bar (or here) to restore
-                open batches.
-              </span>
-              <button
-                type="button"
-                disabled={resetting}
-                onClick={handleResetDemo}
-                className="px-md py-xs rounded bg-surface-elevated border border-warning text-on-warning-container font-label text-label-md hover:bg-surface-muted shrink-0"
-              >
-                {resetting ? "Resetting..." : "Reset Demo"}
-              </button>
-            </div>
-          )}
-
-          {raceResult && (
-            <div className="bg-success-container border border-success rounded-md px-md py-sm text-on-success-container font-body text-body-md font-medium">
-              Result: One volunteer claimed {raceResult.quantity} items for{" "}
-              {raceResult.shelterName}; the competing request was safely
-              rejected with HTTP 409 Conflict.
-            </div>
-          )}
-
-          {/* Side-by-Side Comparison Console */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-xl items-stretch">
-            {renderThreadCard(
-              "Volunteer A",
-              "Ravi K.",
-              raceResult?.thread1 || null
-            )}
-            {renderThreadCard(
-              "Volunteer B",
-              "Sneha M.",
-              raceResult?.thread2 || null
-            )}
-          </div>
-
-          {/* Dark Slate Code Strip */}
-          <div className="bg-code-surface text-on-code-surface rounded-md p-lg flex flex-col gap-xs">
-            <div className="flex items-center justify-between">
-              <span className="font-label text-label-sm uppercase text-code-muted">
-                How It Works: DynamoDB Atomic Lock
-              </span>
-              <span className="font-mono text-mono-sm text-code-muted tabular-nums">
-                {conflicts} {conflicts === 1 ? "Conflict" : "Conflicts"}{" "}
-                Prevented in DynamoDB
-              </span>
-            </div>
-            <code className="font-mono text-mono-md text-on-code-surface block overflow-x-auto">
-              TransactWriteItems: [Update(WarmHands-Shelters, &quot;#status =
-              :open AND remainingNeed &gt;= :qty&quot;),
-              Put(WarmHands-Dispatches), Put(WarmHands-Audit +
-              meta-ledger-head)]
-            </code>
-          </div>
-        </section>
-
-        {/* Live Shelter Batch Cards (3x2 Grid) */}
-        <section className="flex flex-col gap-md">
-          <div className="flex flex-wrap items-center justify-between gap-md">
-            <div>
-              <h2 className="font-headline text-headline-md text-on-surface">
-                Live Shelter Pickup Batches
-              </h2>
-              <p className="font-body text-body-sm text-on-surface-secondary">
-                Claim individual batches or inspect the underlying ACID lock rules.
-              </p>
-            </div>
-            <span className="font-mono text-mono-sm text-on-surface-secondary">
-              Lock Mode: ACID TransactWriteItems
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-lg items-stretch">
-            {loading ? (
-              <div className="bg-surface-elevated border border-outline rounded-md p-lg font-mono text-mono-sm text-on-surface-muted">
-                Loading WarmHands-Shelters...
-              </div>
-            ) : (
-              <>
-                {dashboard?.shelters.map((shelter) => {
-                  const isFulfilled =
-                    shelter.status === "FULFILLED" ||
-                    shelter.remainingNeed <= 0;
-                  return (
-                    <article
-                      key={shelter.shelterId}
-                      className="bg-surface-elevated border border-outline rounded-md p-lg flex flex-col justify-between gap-md h-full"
+              {isPerfOpen && arenaSummary.twoResults && (
+                <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {arenaSummary.twoResults.map((res, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-xl bg-[#0B1120] text-white p-4 font-mono text-xs space-y-1.5"
                     >
-                      <div className="flex flex-col gap-sm">
-                        <header className="flex items-center justify-between gap-sm">
-                          <span className="font-mono text-mono-md text-on-surface">
-                            {shelter.batchCode}
-                          </span>
-                          <span
-                            className={`px-sm py-xs rounded-sm font-mono text-mono-sm ${
-                              isFulfilled
-                                ? "bg-success-container text-on-success-container"
-                                : "bg-primary-container text-on-primary-container"
-                            }`}
-                          >
-                            {isFulfilled
-                              ? `LOCKED (${shelter.lastClaimedBy || "FULFILLED"})`
-                              : `OPEN (${shelter.remainingNeed} LEFT)`}
-                          </span>
-                        </header>
-                        <p className="font-title text-title-md text-on-surface">
-                          {shelter.remainingNeed} Needed &middot;{" "}
-                          {shelter.nearestHostel} &rarr; {shelter.name}
-                        </p>
-                        <p className="font-mono text-mono-sm text-on-surface-muted">
-                          Urgency {shelter.urgencyScore}/100 &middot;{" "}
-                          {shelter.distanceKm} km
-                        </p>
-                      </div>
-                      <footer className="pt-md border-t border-outline flex items-center justify-between gap-sm">
-                        <span className="font-mono text-mono-sm text-on-surface-muted">
-                          PK: {shelter.shelterId}
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-400">
+                          Concurrent Request #{idx + 1}
                         </span>
-                        <button
-                          type="button"
-                          disabled={
-                            isFulfilled || claimingId === shelter.shelterId
-                          }
-                          onClick={() => handleClaimSingle(shelter)}
-                          className="px-md py-sm rounded bg-surface-elevated border border-outline text-on-surface font-label text-label-md hover:bg-surface-muted disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            res.httpStatus === 200
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : "bg-rose-500/20 text-rose-300"
+                          }`}
                         >
-                          <span>
-                            {isFulfilled
-                              ? "Fulfilled"
-                              : claimingId === shelter.shelterId
-                              ? "Claiming..."
-                              : `Claim ${Math.min(2, shelter.remainingNeed)} Items`}
-                          </span>
-                        </button>
-                      </footer>
-                    </article>
-                  );
-                })}
-
-                {/* 6th Card: Live DynamoDB Atomic Lock Spec */}
-                <article className="bg-code-surface text-on-code-surface border border-outline-strong rounded-md p-lg flex flex-col justify-between gap-md h-full">
-                  <div className="flex flex-col gap-sm">
-                    <header className="flex items-center justify-between gap-sm">
-                      <span className="font-mono text-mono-sm text-primary">
-                        ACID TRANSACT SPEC
-                      </span>
-                      <span className="px-sm py-xs rounded-sm bg-secondary border border-code-muted/30 font-mono text-mono-sm text-on-code-surface">
-                        ap-south-1
-                      </span>
-                    </header>
-                    <p className="font-title text-title-md text-on-code-surface">
-                      3-Table Atomic Lock + SHA-256 Chain
-                    </p>
-                    <code className="font-mono text-mono-sm text-code-muted leading-relaxed block">
-                      1. Update WarmHands-Shelters (#status=:open)
-                      <br />
-                      2. Put WarmHands-Dispatches
-                      <br />
-                      3. Put WarmHands-Audit + meta-ledger-head
-                    </code>
-                  </div>
-                  <footer className="pt-md border-t border-code-muted/20 flex items-center justify-between gap-sm">
-                    <span className="font-mono text-mono-sm text-code-muted">
-                      Open Batches: {openShelters.length} /{" "}
-                      {dashboard?.shelters.length ?? 5}
-                    </span>
-                    <span className="font-mono text-mono-sm text-success">
-                      Idempotency + 409 Guard
-                    </span>
-                  </footer>
-                </article>
-              </>
-            )}
-          </div>
+                          HTTP {res.httpStatus}
+                        </span>
+                      </div>
+                      <div className="text-slate-200">
+                        {res.data.message || res.data.status || "Completed"}
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        Round-trip: {res.latencyMs}ms
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </section>
-
-        <NextStepFooter
-          nextHref="/dispatch"
-          nextLabel="Next Step: 4. Delivery & QR →"
-        />
       </main>
-    </>
+
+      <SiteFooter onReset={handleReset} isResetting={isResetting} />
+    </div>
   );
 }

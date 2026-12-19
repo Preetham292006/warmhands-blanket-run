@@ -1,8 +1,17 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { motion } from "framer-motion";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Flame,
+  Loader2,
+  ShieldAlert,
+  ShieldCheck,
+} from "lucide-react";
 import { confirmHandoff, fetchHandoff, HandoffInfo } from "@/lib/api";
 
 type Lang = "en" | "te" | "hi";
@@ -23,15 +32,18 @@ const COPY: Record<
     notePlaceholder: string;
     confirmBtn: string;
     confirmingBtn: string;
-    confirmedBadge: string;
+    confirmedHeadline: string;
+    confirmedSub: string;
+    invalidTitle: string;
     invalidMsg: string;
     backLink: string;
   }
 > = {
   en: {
     title: "Shelter Warden Delivery Handoff",
-    subtitlePrefix: "HMAC-SHA256 verified batch confirmation",
-    introLine: "No app install needed — tap Confirm Delivery below to notify the team live.",
+    subtitlePrefix: "Verified batch confirmation",
+    introLine:
+      "No app install needed — tap Confirm Delivery below to notify the team live.",
     shelterLabel: "Destination Shelter",
     wardenLabel: "Shelter Warden",
     routeLabel: "Dispatch Route",
@@ -41,15 +53,18 @@ const COPY: Record<
     noteLabel: "Warden Inspection Note (Optional)",
     notePlaceholder: "All kits received dry & clean",
     confirmBtn: "Confirm Delivery",
-    confirmingBtn: "Confirming in DynamoDB...",
-    confirmedBadge: "DELIVERY CONFIRMED & LOGGED TO HASH CHAIN",
+    confirmingBtn: "Confirming delivery...",
+    confirmedHeadline: "Thank you — the team has been notified live!",
+    confirmedSub: "Delivery confirmed & locked into the audit ledger.",
+    invalidTitle: "Invalid or expired QR link",
     invalidMsg: "Missing or invalid HMAC-SHA256 handoff token.",
-    backLink: "Back to Command Center",
+    backLink: "Back to WarmHands",
   },
   te: {
     title: "షెల్టర్ వార్డెన్ డెలివరీ నిర్ధారణ",
-    subtitlePrefix: "HMAC-SHA256 ధృవీకరించబడిన బ్యాచ్ నిర్ధారణ",
-    introLine: "యాప్ ఇన్‌స్టాల్ అవసరం లేదు — లైవ్ నోటిఫికేషన్ కోసం క్రింద ఉన్న బటన్ నొక్కండి.",
+    subtitlePrefix: "ధృవీకరించబడిన బ్యాచ్ నిర్ధారణ",
+    introLine:
+      "యాప్ ఇన్‌స్టాల్ అవసరం లేదు — లైవ్ నోటిఫికేషన్ కోసం క్రింద ఉన్న బటన్ నొక్కండి.",
     shelterLabel: "గమ్యస్థాన షెల్టర్",
     wardenLabel: "షెల్టర్ వార్డెన్",
     routeLabel: "రవాణా మార్గం",
@@ -59,15 +74,18 @@ const COPY: Record<
     noteLabel: "వార్డెన్ తనిఖీ గమనిక (ఐచ్ఛికం)",
     notePlaceholder: "అన్నీ శుభ్రంగా అందినవి",
     confirmBtn: "డెలివరీ నిర్ధారించండి",
-    confirmingBtn: "DynamoDB లో నమోదు అవుతోంది...",
-    confirmedBadge: "డెలివరీ నిర్ధారించబడింది మరియు ఆడిట్ లాగ్ చేయబడింది",
+    confirmingBtn: "నమోదు అవుతోంది...",
+    confirmedHeadline: "ధన్యవాదాలు — బృందానికి లైవ్‌లో సమాచారం అందింది!",
+    confirmedSub: "డెలివరీ నిర్ధారించబడింది మరియు ఆడిట్ లాగ్ చేయబడింది.",
+    invalidTitle: "చెల్లని QR లింక్",
     invalidMsg: "చెల్లని లేదా లోపభూయిష్టమైన HMAC-SHA256 హ్యాండ్‌ఆఫ్ టోకెన్.",
-    backLink: "కమాండ్ సెంటర్‌కు తిరిగి వెళ్ళండి",
+    backLink: "WarmHands కు తిరిగి వెళ్ళండి",
   },
   hi: {
     title: "शेल्टर वार्डन डिलीवरी पुष्टि",
-    subtitlePrefix: "HMAC-SHA256 सत्यापित बैच पुष्टि",
-    introLine: "किसी ऐप की जरूरत नहीं — टीम को लाइव सूचित करने के लिए नीचे Confirm Delivery दबाएं।",
+    subtitlePrefix: "सत्यापित बैच पुष्टि",
+    introLine:
+      "किसी ऐप की जरूरत नहीं — टीम को लाइव सूचित करने के लिए नीचे Confirm Delivery दबाएं।",
     shelterLabel: "गंतव्य आश्रय स्थल",
     wardenLabel: "शेल्टर वार्डन",
     routeLabel: "डिस्पैच मार्ग",
@@ -77,10 +95,12 @@ const COPY: Record<
     noteLabel: "वार्डन निरीक्षण टिप्पणी (वैकल्पिक)",
     notePlaceholder: "सभी किट साफ एवं सुरक्षित प्राप्त",
     confirmBtn: "डिलीवरी की पुष्टि करें",
-    confirmingBtn: "DynamoDB में दर्ज हो रहा है...",
-    confirmedBadge: "डिलीवरी की पुष्टि हो गई और हैश-चेन में दर्ज हो गई",
+    confirmingBtn: "पुष्टि दर्ज हो रही है...",
+    confirmedHeadline: "धन्यवाद — टीम को लाइव सूचित कर दिया गया है!",
+    confirmedSub: "डिलीवरी की पुष्टि हो गई और रिकॉर्ड सुरक्षित दर्ज हो गया।",
+    invalidTitle: "अमान्य QR लिंक",
     invalidMsg: "अमान्य या छेड़छाड़ किया गया HMAC-SHA256 हैंडऑफ़ टोकन।",
-    backLink: "कमांड सेंटर पर वापस जाएं",
+    backLink: "WarmHands पर वापस जाएं",
   },
 };
 
@@ -95,12 +115,12 @@ function HandoffContent() {
   const [wardenNote, setWardenNote] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [confirmed, setConfirmed] = useState(false);
+  const [justConfirmed, setJustConfirmed] = useState(false);
 
   const t = COPY[lang];
 
   useEffect(() => {
-    let active = true;
+    let cancelled = false;
     async function load() {
       if (!dispatchId || !token) {
         setError(COPY.en.invalidMsg);
@@ -108,235 +128,320 @@ function HandoffContent() {
         return;
       }
       setLoading(true);
-      const res = await fetchHandoff(dispatchId, token);
-      if (!active) return;
-      if (!res.ok || !res.data) {
-        setError(res.message || COPY.en.invalidMsg);
-      } else {
-        setHandoff(res.data);
-        setConfirmed(res.data.status === "DELIVERED");
-        setError(null);
+      setError(null);
+      try {
+        const res = await fetchHandoff(dispatchId, token);
+        if (cancelled) return;
+        if (!res.ok || !res.data) {
+          setError(res.message || COPY.en.invalidMsg);
+        } else {
+          setHandoff(res.data);
+          if (res.data.status === "DELIVERED") {
+            setJustConfirmed(true);
+          }
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : COPY.en.invalidMsg);
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-      setLoading(false);
     }
     load();
     return () => {
-      active = false;
+      cancelled = true;
     };
   }, [dispatchId, token]);
 
-  const handleConfirm = async () => {
+  async function handleConfirm() {
     if (!dispatchId || !token) return;
     setConfirming(true);
     setError(null);
-    const res = await confirmHandoff({
-      dispatchId,
-      token,
-      wardenNote: wardenNote.trim() || t.notePlaceholder,
-      conditionOk: true,
-    });
-    if (!res.ok) {
-      setError(res.message || "Confirmation failed");
-    } else {
-      setConfirmed(true);
-      if (handoff) {
-        setHandoff({
-          ...handoff,
-          status: "DELIVERED",
-          stage: 3,
-        });
+    try {
+      const res = await confirmHandoff({
+        dispatchId,
+        token,
+        wardenNote: wardenNote.trim() || t.notePlaceholder,
+        conditionOk: true,
+      });
+      if (!res.ok) {
+        setError(res.message || t.invalidMsg);
+      } else {
+        setJustConfirmed(true);
+        setHandoff((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: "DELIVERED",
+                stage: 4,
+              }
+            : prev
+        );
       }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Confirmation failed");
+    } finally {
+      setConfirming(false);
     }
-    setConfirming(false);
-  };
+  }
 
   return (
-    <div className="min-h-screen bg-surface px-lg py-xl flex flex-col items-center justify-center">
-      <div className="w-full max-w-md bg-surface-elevated border border-outline rounded-lg p-xl flex flex-col gap-lg shadow-sm">
-        {/* Header + Language Toggle */}
-        <div className="flex items-center justify-between gap-sm border-b border-outline pb-md">
-          <div className="flex items-center gap-xs">
-            <span className="inline-flex h-2.5 w-2.5 rounded-full bg-success" />
-            <span className="font-mono text-mono-sm text-on-surface">
-              WarmHands QR
-            </span>
-          </div>
-          <div
-            role="group"
-            aria-label="Language selector"
-            className="inline-flex rounded-md bg-surface-muted border border-outline p-0.5 gap-0.5"
+    <div className="min-h-screen bg-[#FAF9F7] text-slate-900 py-8 px-4 sm:py-12">
+      <div className="max-w-lg mx-auto space-y-5">
+        {/* Top Brand + Language Switcher */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2 text-sm font-bold text-slate-900"
           >
+            <span className="w-8 h-8 rounded-xl bg-[#D94E28] text-white flex items-center justify-center shadow-sm">
+              <Flame className="w-4 h-4" />
+            </span>
+            <span className="font-display tracking-tight">WarmHands</span>
+          </Link>
+
+          <div className="inline-flex items-center p-1 rounded-full bg-white border border-[#EAE7E1] shadow-sm">
             {(
               [
-                ["en", "English"],
-                ["te", "తెలుగు"],
-                ["hi", "हिन्दी"],
+                { id: "en", label: "English" },
+                { id: "te", label: "తెలుగు" },
+                { id: "hi", label: "हिन्दी" },
               ] as const
-            ).map(([code, label]) => (
-              <button
-                key={code}
-                type="button"
-                onClick={() => setLang(code)}
-                className={`px-sm py-xs rounded-sm font-label text-label-sm transition-colors ${
-                  lang === code
-                    ? "bg-primary text-on-primary"
-                    : "text-on-surface-secondary hover:text-on-surface"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-xs">
-          <h1 className="font-headline text-headline-md text-on-surface">
-            {t.title}
-          </h1>
-          <p className="font-mono text-mono-sm text-on-surface-muted">
-            {t.subtitlePrefix} &bull;{" "}
-            <span className="whitespace-nowrap">ap-south-1</span>
-          </p>
-          <p className="font-body text-body-sm text-on-surface-secondary">
-            {t.introLine}
-          </p>
-        </div>
-
-        {loading ? (
-          <div className="p-lg bg-surface rounded-md border border-outline font-mono text-mono-sm text-on-surface-muted text-center">
-            Validating HMAC token in ap-south-1...
-          </div>
-        ) : error ? (
-          <div className="bg-error-container border border-error rounded-md p-lg flex flex-col gap-sm">
-            <span className="font-mono text-mono-md text-on-error-container font-semibold">
-              403 / Verification Error
-            </span>
-            <p className="font-body text-body-sm text-on-error-container">
-              {error}
-            </p>
-          </div>
-        ) : handoff ? (
-          <div className="flex flex-col gap-md">
-            <div className="bg-surface border border-outline rounded-md p-md flex flex-col gap-sm">
-              <div className="flex justify-between gap-sm">
-                <span className="font-label text-label-sm text-on-surface-muted">
-                  {t.shelterLabel}
-                </span>
-                <span className="font-title text-title-md text-on-surface text-right">
-                  {handoff.shelterName}
-                </span>
-              </div>
-              <div className="flex justify-between gap-sm">
-                <span className="font-label text-label-sm text-on-surface-muted">
-                  {t.wardenLabel}
-                </span>
-                <span className="font-body text-body-sm text-on-surface">
-                  {handoff.warden}
-                </span>
-              </div>
-              <div className="flex justify-between gap-sm">
-                <span className="font-label text-label-sm text-on-surface-muted">
-                  {t.itemsLabel}
-                </span>
-                <span className="font-mono text-mono-sm text-on-surface">
-                  {handoff.quantity} kits • {handoff.itemSummary}
-                </span>
-              </div>
-              <div className="flex justify-between gap-sm">
-                <span className="font-label text-label-sm text-on-surface-muted">
-                  {t.volunteerLabel}
-                </span>
-                <span className="font-body text-body-sm text-on-surface">
-                  {handoff.volunteerName}
-                </span>
-              </div>
-              <div className="flex justify-between gap-sm">
-                <span className="font-label text-label-sm text-on-surface-muted">
-                  {t.routeLabel}
-                </span>
-                <span className="font-mono text-mono-sm text-on-surface-secondary text-right">
-                  {handoff.route}
-                </span>
-              </div>
-              <div className="flex justify-between items-center gap-sm pt-xs border-t border-outline">
-                <span className="font-label text-label-sm text-on-surface-muted">
-                  {t.statusLabel}
-                </span>
-                <span
-                  className={`px-sm py-xs rounded-sm font-mono text-mono-sm ${
-                    confirmed
-                      ? "bg-success-container text-on-success-container"
-                      : "bg-warning-container text-on-warning-container"
+            ).map((opt) => {
+              const active = lang === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setLang(opt.id)}
+                  className={`relative px-3 py-1 rounded-full text-xs font-semibold transition-colors ${
+                    active ? "text-white" : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
-                  {handoff.status}
-                </span>
-              </div>
-            </div>
-
-            {confirmed ? (
-              <div className="bg-success-container border border-success rounded-md p-md flex items-center gap-sm text-on-success-container">
-                <span className="material-symbols-outlined text-title-md">
-                  verified
-                </span>
-                <span className="font-label text-label-md">
-                  {t.confirmedBadge}
-                </span>
-              </div>
-            ) : (
-              <>
-                <div className="flex flex-col gap-xs">
-                  <label
-                    htmlFor="warden-note"
-                    className="font-label text-label-md text-on-surface"
-                  >
-                    {t.noteLabel}
-                  </label>
-                  <input
-                    id="warden-note"
-                    type="text"
-                    value={wardenNote}
-                    onChange={(e) => setWardenNote(e.target.value)}
-                    placeholder={t.notePlaceholder}
-                    className="w-full rounded bg-surface border border-outline text-on-surface font-body text-body-md px-md py-sm focus:border-primary focus:outline-none"
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  disabled={confirming}
-                  onClick={handleConfirm}
-                  className="w-full py-md px-lg rounded-md bg-success text-on-error font-title text-title-md hover:opacity-90 disabled:opacity-60 transition-opacity flex items-center justify-center gap-sm"
-                >
-                  <span className="material-symbols-outlined text-title-md">
-                    check_circle
-                  </span>
-                  <span>{confirming ? t.confirmingBtn : t.confirmBtn}</span>
+                  {active && (
+                    <motion.span
+                      layoutId="handoff-lang-pill"
+                      transition={{
+                        type: "spring",
+                        stiffness: 380,
+                        damping: 32,
+                      }}
+                      className="absolute inset-0 rounded-full bg-slate-900"
+                    />
+                  )}
+                  <span className="relative z-10">{opt.label}</span>
                 </button>
-              </>
-            )}
+              );
+            })}
           </div>
-        ) : null}
-
-        <div className="pt-sm border-t border-outline text-center">
-          <Link
-            href="/dispatch"
-            className="font-mono text-mono-sm text-primary hover:underline"
-          >
-            &larr; {t.backLink}
-          </Link>
         </div>
+
+        {/* Main Mobile Card */}
+        <motion.div
+          initial={{ opacity: 0, y: 14, scale: 0.99 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ type: "spring", stiffness: 280, damping: 24 }}
+          className="rounded-3xl bg-white border border-[#EAE7E1] p-6 sm:p-8 shadow-card space-y-6"
+        >
+          {loading ? (
+            <div className="py-12 flex flex-col items-center justify-center text-slate-500 gap-3">
+              <Loader2 className="w-6 h-6 animate-spin text-[#D94E28]" />
+              <span className="text-sm">Verifying batch token...</span>
+            </div>
+          ) : error && !handoff ? (
+            <div className="py-6 text-center space-y-4">
+              <div className="mx-auto w-14 h-14 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center">
+                <ShieldAlert className="w-7 h-7" />
+              </div>
+              <h1 className="font-display text-xl font-bold text-slate-900">
+                {t.invalidTitle}
+              </h1>
+              <p className="text-sm text-slate-600">{error || t.invalidMsg}</p>
+              <Link
+                href="/dispatch"
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-slate-900 text-white text-xs font-semibold"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                {t.backLink}
+              </Link>
+            </div>
+          ) : (
+            <>
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 mb-2">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                  <span>
+                    {t.subtitlePrefix} ·{" "}
+                    <span className="whitespace-nowrap">ap-south-1</span>
+                  </span>
+                </div>
+                <h1 className="font-display text-2xl font-extrabold text-slate-900 leading-tight">
+                  {t.title}
+                </h1>
+                <p className="mt-2 text-sm text-slate-600 leading-relaxed">
+                  {t.introLine}
+                </p>
+              </div>
+
+              {error && (
+                <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs text-rose-700">
+                  {error}
+                </div>
+              )}
+
+              {/* Success Animated Checkmark Burst */}
+              {justConfirmed ? (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.96 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  className="rounded-2xl bg-emerald-50 border border-emerald-200 p-6 text-center space-y-3"
+                >
+                  <div className="relative mx-auto w-16 h-16 flex items-center justify-center">
+                    <motion.span
+                      initial={{ scale: 0.7, opacity: 0.8 }}
+                      animate={{ scale: 1.45, opacity: 0 }}
+                      transition={{ duration: 0.9, ease: "easeOut" }}
+                      className="absolute inset-0 rounded-full bg-emerald-400"
+                    />
+                    <div className="relative w-14 h-14 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-sm">
+                      <svg
+                        viewBox="0 0 24 24"
+                        className="w-7 h-7"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={2.8}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <motion.path
+                          d="M5 13l4 4L19 7"
+                          initial={{ pathLength: 0 }}
+                          animate={{ pathLength: 1 }}
+                          transition={{ duration: 0.45, ease: "easeOut" }}
+                        />
+                      </svg>
+                    </div>
+                  </div>
+                  <h2 className="font-display text-lg font-bold text-emerald-950">
+                    {t.confirmedHeadline}
+                  </h2>
+                  <p className="text-xs text-emerald-800">{t.confirmedSub}</p>
+                </motion.div>
+              ) : null}
+
+              {/* Details Grid */}
+              {handoff && (
+                <div className="rounded-2xl bg-[#FAF9F7] border border-[#EAE7E1] divide-y divide-[#EAE7E1]">
+                  <div className="p-4 flex items-center justify-between gap-3">
+                    <span className="text-xs text-slate-500">
+                      {t.shelterLabel}
+                    </span>
+                    <span className="text-sm font-bold text-slate-900 text-right">
+                      {handoff.shelterName}
+                    </span>
+                  </div>
+                  <div className="p-4 flex items-center justify-between gap-3">
+                    <span className="text-xs text-slate-500">
+                      {t.itemsLabel}
+                    </span>
+                    <span className="text-sm font-semibold text-slate-900 text-right">
+                      {handoff.quantity} kits · {handoff.itemSummary}
+                    </span>
+                  </div>
+                  <div className="p-4 flex items-center justify-between gap-3">
+                    <span className="text-xs text-slate-500">
+                      {t.volunteerLabel}
+                    </span>
+                    <span className="text-sm font-medium text-slate-800 text-right">
+                      {handoff.volunteerName}
+                    </span>
+                  </div>
+                  <div className="p-4 flex items-center justify-between gap-3">
+                    <span className="text-xs text-slate-500">
+                      {t.wardenLabel}
+                    </span>
+                    <span className="text-sm font-medium text-slate-800 text-right">
+                      {handoff.warden}
+                    </span>
+                  </div>
+                  <div className="p-4 flex items-center justify-between gap-3">
+                    <span className="text-xs text-slate-500">
+                      {t.statusLabel}
+                    </span>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+                        justConfirmed || handoff.status === "DELIVERED"
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                          : "bg-[#FFF2EE] text-[#D94E28] border-[#F7CFC1]"
+                      }`}
+                    >
+                      {justConfirmed ? "DELIVERED" : handoff.status}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Note & Confirm Button */}
+              {handoff && !justConfirmed && (
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                      {t.noteLabel}
+                    </label>
+                    <input
+                      type="text"
+                      value={wardenNote}
+                      onChange={(e) => setWardenNote(e.target.value)}
+                      placeholder={t.notePlaceholder}
+                      className="w-full rounded-xl border border-[#EAE7E1] bg-white px-4 py-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={confirming}
+                    onClick={handleConfirm}
+                    className="w-full inline-flex items-center justify-center gap-2 px-6 py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-base font-bold shadow-sm transition-colors"
+                  >
+                    {confirming ? (
+                      <>
+                        <Loader2 className="w-5 h-5 animate-spin" />
+                        {t.confirmingBtn}
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 className="w-5 h-5" />
+                        {t.confirmBtn}
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
+
+              <div className="pt-2 text-center">
+                <Link
+                  href="/dispatch"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  {t.backLink}
+                </Link>
+              </div>
+            </>
+          )}
+        </motion.div>
       </div>
     </div>
   );
 }
 
-export default function MobileHandoffPage() {
+export default function HandoffPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-surface flex items-center justify-center font-mono text-mono-sm text-on-surface-muted">
-          Loading Warden Handoff...
+        <div className="min-h-screen bg-[#FAF9F7] flex items-center justify-center text-sm text-slate-500">
+          Loading mobile delivery confirmation...
         </div>
       }
     >

@@ -1,912 +1,984 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { motion } from "framer-motion";
 import { QRCodeSVG } from "qrcode.react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  ExternalLink,
+  History,
+  Loader2,
+  PackageCheck,
+  QrCode,
+  RefreshCw,
+  Route,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Truck,
+  Wallet,
+} from "lucide-react";
 import { TopBar } from "@/components/TopBar";
-import { NextStepFooter, PageIntroBanner } from "@/components/PageHelpers";
+import { SiteFooter } from "@/components/SiteFooter";
 import {
   AuditVerifyResult,
   DashboardData,
   DecisionExplanation,
+  DispatchRecord,
+  QueueHealth,
   fetchDashboard,
   fetchQueueHealth,
   performDispatchAction,
   purgeDlq,
-  QueueHealth,
   resetDemoState,
   triggerDlqTest,
   verifyAuditChain,
 } from "@/lib/api";
 
-function formatDelta(val: number): string {
-  const rounded = Math.round(val * 10) / 10;
-  return rounded >= 0 ? `+${rounded}` : `${rounded}`;
-}
+const PUBLIC_ORIGIN = "https://main.d3rg44erd9tgz9.amplifyapp.com";
+
+const STAGES = [
+  { step: 1, label: "Packed", icon: PackageCheck },
+  { step: 2, label: "Claimed", icon: ShieldCheck },
+  { step: 3, label: "On the Way", icon: Truck },
+  { step: 4, label: "Delivered", icon: CheckCircle2 },
+];
 
 const FINOPS_ROWS = [
   {
-    service: "Amazon API Gateway (HTTP API v2)",
-    assumption: "40,000 requests (upload-url, pledges, claims, dashboard)",
-    freeTier: "$0.00 (1M req/mo)",
+    service: "API Gateway (HTTP API v2)",
+    usage: "40,000 requests",
+    freeTier: "$0.00",
     postFree: "$0.04",
   },
   {
     service: "AWS Lambda (API + SQS Worker)",
-    assumption: "50,000 invocations @ 512-1024 MB, 120ms avg",
-    freeTier: "$0.00 (1M req / 400k GB-s)",
+    usage: "50,000 invocations (512 MB)",
+    freeTier: "$0.00",
     postFree: "$0.11",
   },
   {
-    service: "Amazon S3 (ap-south-1)",
-    assumption: "10,000 photos (~1.5 MB avg = 15 GB) + PUT/GET",
-    freeTier: "$0.00 (5 GB) / ~$0.25",
-    postFree: "$0.43",
+    service: "Amazon S3 (Uploads & Static Assets)",
+    usage: "10,000 PUT + 2 GB storage",
+    freeTier: "$0.00",
+    postFree: "$0.10",
   },
   {
     service: "Amazon Rekognition (DetectLabels)",
-    assumption: "10,000 garment images @ $0.001 / image",
-    freeTier: "$5.00 (5,000 free/mo) -> $5.00",
+    usage: "10,000 photo inspections",
+    freeTier: "$5.00 (5k free/mo)",
     postFree: "$10.00",
   },
   {
-    service: "Amazon DynamoDB (On-Demand ACID)",
-    assumption: "TransactWriteItems (2x WCU) + Reads across 4 tables",
-    freeTier: "$0.00 (25 WCU/RCU eq.)",
-    postFree: "$0.18",
+    service: "DynamoDB On-Demand (TransactWriteItems)",
+    usage: "40,000 WCU + 100,000 RCU",
+    freeTier: "$0.00",
+    postFree: "$0.13",
   },
   {
-    service: "Amazon SQS + DLQ & Amazon SNS",
-    assumption: "30,000 SQS msgs + 20,000 SNS notifications",
-    freeTier: "$0.00 (1M SQS / 1M SNS)",
+    service: "Amazon SQS + DLQ + SNS",
+    usage: "20,000 async dispatch alerts",
+    freeTier: "$0.00",
     postFree: "$0.02",
   },
   {
-    service: "AWS Amplify Hosting (Static Export)",
-    assumption: "Static Next.js bundle (~395 KB) + 10 GB served",
-    freeTier: "$0.00 (15 GB/mo)",
-    postFree: "$1.50",
+    service: "AWS Amplify Hosting",
+    usage: "Static SPA (~2 GB egress)",
+    freeTier: "$0.00",
+    postFree: "$0.30",
   },
 ];
 
-export default function LiveDispatchAuditPage() {
+function formatSigned(val: number | undefined | null, decimals = 1): string {
+  const num = Number(val ?? 0);
+  const factor = Math.pow(10, decimals);
+  const rounded = Math.round(num * factor) / factor;
+  if (Object.is(rounded, -0)) return "0";
+  return rounded >= 0 ? `+${rounded}` : `${rounded}`;
+}
+
+function getStageNumber(dispatch: DispatchRecord | null): number {
+  if (!dispatch) return 1;
+  if (dispatch.status === "DELIVERED") return 4;
+  if (typeof dispatch.stage === "number" && dispatch.stage >= 1) {
+    return Math.min(4, dispatch.stage);
+  }
+  if (dispatch.status === "IN_TRANSIT" || dispatch.status === "REROUTED") return 3;
+  if (dispatch.status === "CLAIMED") return 2;
+  return 1;
+}
+
+function getFriendlyEventTitle(ev: DispatchRecord): string {
+  switch (ev.eventType) {
+    case "DISPATCH_CLAIMED":
+    case "BATCH_CLAIMED":
+      return `Volunteer claimed ${ev.quantity ?? ""} kits for ${ev.shelterName || ev.route}`.trim();
+    case "STAGE_ADVANCED":
+      return `Delivery moved to ${ev.status || "next stage"} (${ev.shelterName || ev.route})`;
+    case "MID_ROUTE_REROUTE":
+    case "REROUTED":
+      return `Emergency redirect: ${ev.route}`;
+    case "WARDEN_QR_DELIVERED":
+      return `Shelter warden confirmed delivery via QR (${ev.shelterName || ev.route})`;
+    case "ASYNC_SNS_DISPATCHED":
+      return `Background SNS alert delivered for ${ev.shelterName || ev.route}`;
+    default:
+      return `${ev.eventType.replaceAll("_", " ")} · ${ev.route}`;
+  }
+}
+
+export default function TrackDeliveryPage() {
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
-  const [queueHealth, setQueueHealth] = useState<QueueHealth | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [resetting, setResetting] = useState(false);
-  const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
   const [selectedDispatchId, setSelectedDispatchId] = useState<string>("");
-  const [acting, setActing] = useState(false);
-  const [verifying, setVerifying] = useState(false);
-  const [testingDlq, setTestingDlq] = useState(false);
-  const [purgingDlq, setPurgingDlq] = useState(false);
-  const [dlqNotice, setDlqNotice] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"history" | "alerts" | "cost">(
+    "history"
+  );
+
+  const [lastRedirect, setLastRedirect] = useState<DecisionExplanation | null>(
+    null
+  );
   const [auditVerify, setAuditVerify] = useState<AuditVerifyResult | null>(
     null
   );
-  const [latestDecision, setLatestDecision] =
-    useState<DecisionExplanation | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [queueHealth, setQueueHealth] = useState<QueueHealth | null>(null);
 
-  const loadAll = useCallback(async (isManual = false) => {
+  const [isLoading, setIsLoading] = useState(true);
+  const [isActing, setIsActing] = useState<"advance" | "reroute" | null>(null);
+  const [isVerifyingAudit, setIsVerifyingAudit] = useState(false);
+  const [isQueueActing, setIsQueueActing] = useState<
+    "refresh" | "test" | "purge" | null
+  >(null);
+  const [isResetting, setIsResetting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [queueNotice, setQueueNotice] = useState<string | null>(null);
+
+  const loadAll = useCallback(async (preferredId?: string) => {
+    setIsLoading(true);
+    setErrorMsg(null);
     try {
-      if (isManual) setRefreshing(true);
-      const [{ data, latencyMs }, qh] = await Promise.all([
+      const [{ data }, qh] = await Promise.all([
         fetchDashboard(),
         fetchQueueHealth().catch(() => null),
       ]);
       setDashboard(data);
       if (qh) setQueueHealth(qh);
-      setLastLatencyMs(latencyMs);
-      setError(null);
+
+      const list = data.dispatches ?? [];
       setSelectedDispatchId((prev) => {
-        if (prev && data.dispatches.some((d) => d.dispatchId === prev)) {
+        if (preferredId && list.some((d) => d.dispatchId === preferredId)) {
+          return preferredId;
+        }
+        if (prev && list.some((d) => d.dispatchId === prev)) {
           return prev;
         }
-        return data.dispatches[0]?.dispatchId || "";
+        return list[0]?.dispatchId || "";
       });
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to load dispatches"
+      setErrorMsg(
+        err instanceof Error ? err.message : "Failed to load deliveries"
       );
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      setIsLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadAll(false);
+    loadAll();
   }, [loadAll]);
 
-  const activeDispatch =
-    dashboard?.dispatches.find((d) => d.dispatchId === selectedDispatchId) ||
-    dashboard?.dispatches[0];
-  const currentStage = Number(activeDispatch?.stage ?? 1);
-  const displayedExplanation =
-    latestDecision || activeDispatch?.decisionExplanation || null;
+  const dispatches = useMemo(() => dashboard?.dispatches ?? [], [dashboard]);
+  const auditLogs = useMemo(() => dashboard?.auditLogs ?? [], [dashboard]);
 
-  const qrBaseUrl = "https://main.d3rg44erd9tgz9.amplifyapp.com";
-  const handoffUrl =
-    activeDispatch?.dispatchId && activeDispatch?.handoffToken
-      ? `${qrBaseUrl}/handoff/?id=${encodeURIComponent(
-          activeDispatch.dispatchId
-        )}&token=${encodeURIComponent(activeDispatch.handoffToken)}`
-      : "";
-  const localHandoffPath =
-    activeDispatch?.dispatchId && activeDispatch?.handoffToken
-      ? `/handoff/?id=${encodeURIComponent(
-          activeDispatch.dispatchId
-        )}&token=${encodeURIComponent(activeDispatch.handoffToken)}`
-      : "/handoff/";
+  const selectedDispatch = useMemo(
+    () =>
+      dispatches.find((d) => d.dispatchId === selectedDispatchId) ??
+      dispatches[0] ??
+      null,
+    [dispatches, selectedDispatchId]
+  );
 
-  const handleResetDemo = async () => {
-    setResetting(true);
-    setError(null);
-    setDlqNotice(null);
+  const activeExplanation =
+    lastRedirect ?? selectedDispatch?.decisionExplanation ?? null;
+
+  const currentStage = getStageNumber(selectedDispatch);
+  const isDelivered = selectedDispatch?.status === "DELIVERED";
+
+  const qrPath = selectedDispatch?.dispatchId
+    ? `/handoff/?id=${encodeURIComponent(
+        selectedDispatch.dispatchId
+      )}&token=${encodeURIComponent(selectedDispatch.handoffToken || "")}`
+    : "/handoff/";
+  const qrFullUrl = `${PUBLIC_ORIGIN}${qrPath}`;
+
+  async function handleReset() {
+    setIsResetting(true);
+    setErrorMsg(null);
+    setLastRedirect(null);
     setAuditVerify(null);
-    setLatestDecision(null);
+    setQueueNotice(null);
     try {
       await resetDemoState();
-      setDlqNotice("Demo restored to clean open Hyderabad shelters & 0 DLQ items.");
-      await loadAll(false);
+      await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Reset failed");
+      setErrorMsg(err instanceof Error ? err.message : "Reset failed");
     } finally {
-      setResetting(false);
+      setIsResetting(false);
     }
-  };
+  }
 
-  const handleAction = async (action: "ADVANCE_STAGE" | "REROUTE") => {
-    if (!activeDispatch?.dispatchId) return;
-    setActing(true);
-    setError(null);
+  async function handleAction(action: "ADVANCE_STAGE" | "REROUTE") {
+    if (!selectedDispatch?.dispatchId) return;
+    setIsActing(action === "ADVANCE_STAGE" ? "advance" : "reroute");
+    setErrorMsg(null);
     try {
       const res = await performDispatchAction(
-        activeDispatch.dispatchId,
-        action,
-        dashboard?.weather?.effectiveTempC ?? null
+        selectedDispatch.dispatchId,
+        action
       );
-      if (res.decisionExplanation) {
-        setLatestDecision(res.decisionExplanation);
+      if (action === "REROUTE" && res.decisionExplanation) {
+        setLastRedirect(res.decisionExplanation);
+      } else if (action === "ADVANCE_STAGE") {
+        setLastRedirect(null);
       }
-      await loadAll(false);
+      await loadAll(selectedDispatch.dispatchId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Dispatch action failed");
+      setErrorMsg(
+        err instanceof Error ? err.message : "Delivery action failed"
+      );
     } finally {
-      setActing(false);
+      setIsActing(null);
     }
-  };
+  }
 
-  const handleVerifyIntegrity = async () => {
-    setVerifying(true);
-    setError(null);
+  async function handleVerifyLedger() {
+    setIsVerifyingAudit(true);
+    setErrorMsg(null);
     try {
       const res = await verifyAuditChain();
       setAuditVerify(res);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Audit chain verification failed"
+      setErrorMsg(
+        err instanceof Error ? err.message : "Tamper check failed"
       );
     } finally {
-      setVerifying(false);
+      setIsVerifyingAudit(false);
     }
-  };
+  }
 
-  const handleTestDlq = async () => {
-    setTestingDlq(true);
-    setDlqNotice(null);
-    setError(null);
+  async function handleRefreshQueue() {
+    setIsQueueActing("refresh");
+    setQueueNotice(null);
+    try {
+      const qh = await fetchQueueHealth();
+      setQueueHealth(qh);
+    } finally {
+      setIsQueueActing(null);
+    }
+  }
+
+  async function handleTestDlq() {
+    setIsQueueActing("test");
+    setQueueNotice(null);
     try {
       const res = await triggerDlqTest();
-      setDlqNotice(res.message);
+      setQueueNotice(
+        `Sent failing test alert (${res.testId}). It will retry 3 times (~30s) and land safely in the Failed-Alert Box.`
+      );
       const qh = await fetchQueueHealth();
       setQueueHealth(qh);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "DLQ test failed");
+      setErrorMsg(err instanceof Error ? err.message : "DLQ test failed");
     } finally {
-      setTestingDlq(false);
+      setIsQueueActing(null);
     }
-  };
+  }
 
-  const handlePurgeDlq = async () => {
-    setPurgingDlq(true);
-    setDlqNotice(null);
-    setError(null);
+  async function handlePurgeDlq() {
+    setIsQueueActing("purge");
+    setQueueNotice(null);
     try {
       const qh = await purgeDlq();
       setQueueHealth(qh);
-      setDlqNotice(
-        "Cleared the Failed-Alert Box (warmhands-dispatch-queue and DLQ are now at 0)."
-      );
+      setQueueNotice("Failed-Alert Box cleared cleanly.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "DLQ purge failed");
+      setErrorMsg(err instanceof Error ? err.message : "Purge failed");
     } finally {
-      setPurgingDlq(false);
+      setIsQueueActing(null);
     }
-  };
+  }
 
   return (
-    <>
-      <TopBar
-        onRefresh={() => loadAll(true)}
-        isRefreshing={refreshing}
-        lastLatencyMs={lastLatencyMs}
-        onReset={handleResetDemo}
-        isResetting={resetting}
-      />
+    <div className="min-h-screen flex flex-col bg-[#FAF9F7] text-slate-900">
+      <TopBar onReset={handleReset} isResetting={isResetting} />
 
-      <main className="flex-1 w-full max-w-[1440px] mx-auto px-xl py-xl flex flex-col gap-lg">
-        <PageIntroBanner
-          purpose="Follow a live blanket delivery, redirect it during an emergency, verify zero tampering, or scan the QR with your phone."
-          tryThis="Simulate Emergency Surge (Reroute), then scan the QR code with your camera."
-        />
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-14 space-y-10">
+        {/* Header + Dispatch Switcher */}
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div>
+            <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
+              Track &amp; confirm delivery
+            </h1>
+            <p className="mt-2 text-sm sm:text-base text-slate-600">
+              Follow blanket deliveries in real time, redirect during surges, or
+              scan the warden QR code on arrival.
+            </p>
+          </div>
 
-        {error && (
-          <div className="bg-error-container border border-error rounded-md p-md flex items-center justify-between gap-md">
-            <span className="font-body text-body-sm text-on-error-container">
-              {error}
-            </span>
-            <button
-              type="button"
-              onClick={() => setError(null)}
-              className="font-mono text-mono-sm text-on-error-container underline"
-            >
-              Dismiss
-            </button>
+          {dispatches.length > 0 && (
+            <div className="flex items-center gap-2">
+              <label
+                htmlFor="dispatch-select"
+                className="text-xs font-medium text-slate-500"
+              >
+                Active batch
+              </label>
+              <select
+                id="dispatch-select"
+                value={selectedDispatch?.dispatchId || ""}
+                onChange={(e) => {
+                  setSelectedDispatchId(e.target.value);
+                  setLastRedirect(null);
+                }}
+                className="rounded-full border border-[#EAE7E1] bg-white px-4 py-2 text-xs sm:text-sm font-medium text-slate-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-[#D94E28]/25"
+              >
+                {dispatches.map((d) => (
+                  <option key={d.dispatchId} value={d.dispatchId}>
+                    {d.shelterName || d.route} · {d.quantity ?? 2} kits ·{" "}
+                    {d.status || "OPEN"}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+
+        {errorMsg && (
+          <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+            {errorMsg}
           </div>
         )}
 
-        {/* Top Section: 4-Stage Logistics Stepper + QR Handoff Side-by-Side */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-xl items-stretch">
-          {/* Left 8 Cols: Active Route Stepper + Optimizer Decision */}
-          <div className="lg:col-span-8 bg-surface-elevated border border-outline rounded-md p-xl flex flex-col gap-lg">
-            <header className="flex flex-wrap items-center justify-between gap-md border-b border-outline pb-lg">
-              <div className="flex flex-col gap-xs">
-                <div className="flex flex-wrap items-center gap-sm">
-                  <h1 className="font-headline text-headline-lg text-on-surface">
-                    4. Live Blanket Delivery &amp; Emergency Rerouting
-                  </h1>
-                  {activeDispatch?.dispatchId && (
-                    <select
-                      aria-label="Select active dispatch"
-                      value={activeDispatch.dispatchId}
-                      onChange={(e) => {
-                        setSelectedDispatchId(e.target.value);
-                        setLatestDecision(null);
-                      }}
-                      className="px-sm py-xs rounded-sm bg-surface-muted border border-outline font-mono text-mono-sm text-on-surface"
-                    >
-                      {(dashboard?.dispatches || []).map((d) => (
-                        <option key={d.dispatchId} value={d.dispatchId}>
-                          {d.dispatchId} ({d.status})
-                        </option>
-                      ))}
-                    </select>
-                  )}
+        {/* TOP PRIMARY VIEW: Tracker + QR Side-by-Side */}
+        {isLoading && !selectedDispatch ? (
+          <div className="rounded-2xl bg-white border border-[#EAE7E1] p-8 text-sm text-slate-500 shadow-card">
+            Loading live deliveries...
+          </div>
+        ) : !selectedDispatch ? (
+          <div className="rounded-2xl bg-white border border-[#EAE7E1] p-8 text-center shadow-card">
+            <p className="text-sm text-slate-600 mb-4">
+              No active deliveries right now. Claim a shelter batch first to
+              watch live tracking and QR handoff.
+            </p>
+            <Link
+              href="/race-lab"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#D94E28] text-white text-sm font-semibold"
+            >
+              Go to Volunteer Pickups
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* LEFT: Live Delivery Tracker */}
+            <div className="lg:col-span-7 rounded-2xl bg-white border border-[#EAE7E1] p-6 sm:p-7 shadow-card space-y-6">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="text-xs font-medium text-slate-500">
+                    Active Route
+                  </div>
+                  <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900 mt-0.5">
+                    {selectedDispatch.originHostel || "Hostel-A"} →{" "}
+                    {selectedDispatch.shelterName || selectedDispatch.route}
+                  </h2>
+                  <div className="mt-1.5 text-sm text-slate-600">
+                    Volunteer:{" "}
+                    <strong className="text-slate-900">
+                      {selectedDispatch.volunteerName || "Campus Volunteer"}
+                    </strong>{" "}
+                    · {selectedDispatch.quantity ?? 2} winter kits
+                  </div>
                 </div>
-                <p className="font-body text-body-md text-on-surface-secondary">
-                  {activeDispatch
-                    ? `Active Route: ${activeDispatch.route} (Volunteer: ${
-                        activeDispatch.volunteerName || "Assigned"
-                      } · Qty: ${activeDispatch.quantity ?? 1})`
-                    : "No active dispatches yet. Claim a shelter batch to create a dispatch."}
-                </p>
+
+                <span
+                  className={`px-3 py-1 rounded-full text-xs font-semibold border ${
+                    isDelivered
+                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                      : "bg-[#FFF2EE] text-[#D94E28] border-[#F8D2C5]"
+                  }`}
+                >
+                  {isDelivered
+                    ? "Delivered"
+                    : (selectedDispatch.status || "IN_TRANSIT").replaceAll(
+                        "_",
+                        " "
+                      )}
+                </span>
               </div>
 
-              <div className="flex flex-wrap items-center gap-sm shrink-0">
-                <button
-                  type="button"
-                  disabled={acting || !activeDispatch || currentStage >= 3}
-                  onClick={() => handleAction("ADVANCE_STAGE")}
-                  className="inline-flex items-center justify-center gap-xs px-md py-sm rounded bg-secondary text-on-secondary font-label text-label-md hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-opacity"
-                >
-                  <span className="material-symbols-outlined text-title-md">
-                    skip_next
-                  </span>
-                  <span>
-                    {currentStage >= 3 ? "Delivered" : "Advance Stage"}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  disabled={
-                    acting ||
-                    !activeDispatch ||
-                    activeDispatch.status === "DELIVERED" ||
-                    currentStage >= 3
-                  }
-                  onClick={() => handleAction("REROUTE")}
-                  title="Simulates a sudden influx at another shelter and picks the optimal route"
-                  className="inline-flex items-center justify-center gap-xs px-md py-sm rounded bg-warning-container border border-warning text-on-warning-container font-label text-label-md hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warning transition-opacity"
-                >
-                  <span className="material-symbols-outlined text-title-md">
-                    alt_route
-                  </span>
-                  <span>
-                    {acting
-                      ? "Rerouting..."
-                      : "Simulate Emergency Surge (Reroute)"}
-                  </span>
-                </button>
+              {/* Animated 4-Stage Horizontal Progress Track */}
+              <div className="pt-2">
+                <div className="relative">
+                  <div className="absolute top-5 left-6 right-6 h-1 bg-slate-100 rounded-full" />
+                  <motion.div
+                    initial={{ width: "0%" }}
+                    animate={{
+                      width: `${Math.max(
+                        0,
+                        ((currentStage - 1) / (STAGES.length - 1)) * 100
+                      )}%`,
+                    }}
+                    transition={{ duration: 0.45 }}
+                    className="absolute top-5 left-6 h-1 bg-emerald-500 rounded-full max-w-[calc(100%-3rem)]"
+                  />
+
+                  <div className="relative grid grid-cols-4 gap-2">
+                    {STAGES.map((s) => {
+                      const Icon = s.icon;
+                      const done = currentStage >= s.step;
+                      const active = currentStage === s.step;
+                      return (
+                        <div
+                          key={s.step}
+                          className="flex flex-col items-center text-center"
+                        >
+                          <div
+                            className={`w-10 h-10 rounded-full border-2 flex items-center justify-center transition-colors ${
+                              done
+                                ? "bg-emerald-600 border-emerald-600 text-white"
+                                : "bg-white border-slate-200 text-slate-400"
+                            } ${
+                              active && !isDelivered
+                                ? "ring-4 ring-emerald-100"
+                                : ""
+                            }`}
+                          >
+                            <Icon className="w-4 h-4" />
+                          </div>
+                          <span
+                            className={`mt-2 text-xs font-semibold ${
+                              done ? "text-slate-900" : "text-slate-400"
+                            }`}
+                          >
+                            {s.label}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
-            </header>
 
-            {/* Horizontal 4-Stage Logistics Stepper */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-md items-stretch">
-              {[
-                {
-                  stage: 0,
-                  code: "STAGE 01",
-                  label: "PLEDGED",
-                  desc: "AI checked gear",
-                  icon: "check_circle",
-                },
-                {
-                  stage: 1,
-                  code: "STAGE 02",
-                  label: "BATCH_CLAIMED",
-                  desc: `Locked: ${activeDispatch?.volunteerName || "Pending"}`,
-                  icon: "lock",
-                },
-                {
-                  stage: 2,
-                  code: "STAGE 03",
-                  label: "PICKED_UP",
-                  desc: "In transit to shelter",
-                  icon: "local_shipping",
-                },
-                {
-                  stage: 3,
-                  code: "STAGE 04",
-                  label: "DELIVERED",
-                  desc: "Warden QR confirmed",
-                  icon: "verified",
-                },
-              ].map((step) => {
-                const completed =
-                  currentStage > step.stage || currentStage === 3;
-                const current =
-                  currentStage === step.stage && currentStage < 3;
-                const boxClass = completed
-                  ? "bg-success-container border-success text-on-success-container"
-                  : current
-                  ? "bg-warning-container border-warning text-on-warning-container"
-                  : "bg-surface border-outline text-on-surface-muted";
-
-                return (
-                  <div
-                    key={step.code}
-                    className={`border rounded-md p-md flex flex-col gap-xs ${boxClass}`}
+              {/* Primary Actions */}
+              <div className="pt-2 space-y-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    disabled={isDelivered || isActing !== null}
+                    onClick={() => handleAction("ADVANCE_STAGE")}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold transition-colors"
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-mono-sm">
-                        {step.code}
-                      </span>
-                      <span className="material-symbols-outlined text-title-md">
-                        {completed ? "check_circle" : step.icon}
-                      </span>
-                    </div>
-                    <span className="font-mono text-mono-md">{step.label}</span>
-                    <span className="font-body text-body-sm">{step.desc}</span>
-                  </div>
-                );
-              })}
-            </div>
+                    {isActing === "advance" ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        Updating...
+                      </>
+                    ) : isDelivered ? (
+                      <>
+                        <CheckCircle2 className="w-4 h-4" />
+                        Already Delivered
+                      </>
+                    ) : (
+                      <>
+                        Move to Next Stage
+                        <ArrowRight className="w-4 h-4" />
+                      </>
+                    )}
+                  </button>
 
-            {/* Explainable Optimizer Decision Panel */}
-            {displayedExplanation && (
-              <div className="bg-surface border border-outline-strong rounded-md p-lg flex flex-col gap-md">
-                <div className="flex flex-wrap items-center justify-between gap-md">
-                  <div className="flex items-center gap-sm">
-                    <span className="px-sm py-xs rounded-sm bg-warning-container text-on-warning-container font-mono text-mono-sm">
-                      WHY THIS ROUTE WAS CHOSEN
-                    </span>
-                    <h2 className="font-title text-title-md text-on-surface">
-                      {displayedExplanation.oldShelterName} &rarr;{" "}
-                      {displayedExplanation.newShelterName}
-                    </h2>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-md font-mono text-mono-sm text-on-surface-secondary">
-                    <span>
-                      Urgency:{" "}
-                      {displayedExplanation.originStatusLabel === "FULFILLED"
-                        ? "FULFILLED"
-                        : displayedExplanation.oldShelterPreSpikeUrgency ??
-                          displayedExplanation.oldUrgency}{" "}
-                      &rarr;{" "}
-                      <strong className="text-primary">
-                        {displayedExplanation.newShelterPostSpikeUrgency ??
-                          displayedExplanation.newUrgency}
-                        /100
-                      </strong>{" "}
-                      {displayedExplanation.originStatusLabel !== "FULFILLED" &&
-                      typeof displayedExplanation.urgencyDelta === "number"
-                        ? `(${formatDelta(displayedExplanation.urgencyDelta)})`
-                        : ""}
-                    </span>
-                    <span>Detour: +{displayedExplanation.detourKm} km</span>
-                    <span>
-                      ETA Delta: +{displayedExplanation.etaDeltaMins} mins
-                    </span>
-                  </div>
+                  <button
+                    type="button"
+                    disabled={isDelivered || isActing !== null}
+                    onClick={() => handleAction("REROUTE")}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#FFF2EE] hover:bg-[#FCE2D9] border border-[#F7CFC1] disabled:opacity-50 text-[#B83E1D] text-xs sm:text-sm font-semibold transition-colors"
+                  >
+                    {isActing === "reroute" ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        Redirecting...
+                      </>
+                    ) : (
+                      <>
+                        <Route className="w-4 h-4" />
+                        Simulate Emergency Redirect
+                      </>
+                    )}
+                  </button>
                 </div>
 
-                <p className="font-body text-body-md text-on-surface">
-                  {displayedExplanation.reason}
+                <p className="text-xs text-slate-500">
+                  Pretends another shelter suddenly gets flooded with arrivals
+                  and reroutes this batch there.
                 </p>
+              </div>
 
-                {displayedExplanation.candidatesRanked &&
-                  displayedExplanation.candidatesRanked.length > 0 && (
-                    <div className="bg-surface-elevated border border-outline rounded-sm overflow-x-auto">
-                      <table className="w-full text-left border-collapse">
-                        <thead className="bg-surface-muted border-b border-outline">
-                          <tr>
-                            <th className="px-md py-xs font-label text-label-sm uppercase text-on-surface-secondary">
-                              Rank
-                            </th>
-                            <th className="px-md py-xs font-label text-label-sm uppercase text-on-surface-secondary">
+              {/* Redirect Decision Card */}
+              {activeExplanation && (
+                <motion.div
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="rounded-2xl bg-[#FAF9F7] border border-[#EAE7E1] p-4 space-y-3"
+                >
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#D94E28]">
+                    <Sparkles className="w-4 h-4" />
+                    Smart Redirect Decision
+                  </div>
+
+                  <p className="text-sm text-slate-800 leading-relaxed">
+                    {activeExplanation.originStatusLabel === "FULFILLED" ? (
+                      <>
+                        Original shelter (
+                        <strong>{activeExplanation.oldShelterName}</strong>) is
+                        already fulfilled, so remaining kits routed to{" "}
+                        <strong>{activeExplanation.newShelterName}</strong>{" "}
+                        (urgency{" "}
+                        <strong>{activeExplanation.newUrgency}/100</strong>) ·{" "}
+                        {formatSigned(activeExplanation.detourKm)} km detour (
+                        {formatSigned(activeExplanation.etaDeltaMins, 0)} min).
+                      </>
+                    ) : (
+                      <>
+                        Redirected from{" "}
+                        <strong>{activeExplanation.oldShelterName}</strong> to{" "}
+                        <strong>{activeExplanation.newShelterName}</strong>{" "}
+                        because urgency jumped to{" "}
+                        <strong>{activeExplanation.newUrgency}/100</strong> (
+                        {formatSigned(
+                          activeExplanation.urgencyDelta ??
+                            activeExplanation.newUrgency -
+                              activeExplanation.oldUrgency
+                        )}{" "}
+                        pts) · {formatSigned(activeExplanation.detourKm)} km
+                        extra drive (
+                        {formatSigned(activeExplanation.etaDeltaMins, 0)} min).
+                      </>
+                    )}
+                  </p>
+
+                  {activeExplanation.candidatesRanked?.length > 0 && (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-[#EAE7E1] text-slate-500">
+                            <th className="py-1.5 pr-3 font-medium">
                               Candidate Shelter
                             </th>
-                            <th className="px-md py-xs font-label text-label-sm uppercase text-on-surface-secondary">
-                              Urgency Score
-                            </th>
-                            <th className="px-md py-xs font-label text-label-sm uppercase text-on-surface-secondary">
-                              Need / Residents
-                            </th>
-                            <th className="px-md py-xs font-label text-label-sm uppercase text-on-surface-secondary text-right">
-                              Detour &amp; ETA
-                            </th>
+                            <th className="py-1.5 px-2 font-medium">Urgency</th>
+                            <th className="py-1.5 px-2 font-medium">Need</th>
+                            <th className="py-1.5 pl-2 font-medium">Detour</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-outline">
-                          {displayedExplanation.candidatesRanked.map(
-                            (c, idx) => (
+                        <tbody>
+                          {activeExplanation.candidatesRanked
+                            .slice(0, 4)
+                            .map((cand) => (
                               <tr
-                                key={c.shelterId}
-                                className={
-                                  idx === 0 ? "bg-primary-container/40" : ""
-                                }
+                                key={cand.shelterId}
+                                className="border-b border-[#EAE7E1]/60 last:border-0"
                               >
-                                <td className="px-md py-xs font-mono text-mono-sm text-on-surface">
-                                  #{idx + 1} {idx === 0 ? "(SELECTED)" : ""}
+                                <td className="py-1.5 pr-3 font-medium text-slate-800">
+                                  {cand.name}
                                 </td>
-                                <td className="px-md py-xs font-body text-body-sm text-on-surface">
-                                  {c.name}
+                                <td className="py-1.5 px-2 text-slate-700">
+                                  {cand.urgencyScore}/100
                                 </td>
-                                <td className="px-md py-xs font-mono text-mono-sm text-on-surface tabular-nums">
-                                  {c.urgencyScore}/100
+                                <td className="py-1.5 px-2 text-slate-600">
+                                  {cand.remainingNeed} kits
                                 </td>
-                                <td className="px-md py-xs font-mono text-mono-sm text-on-surface-secondary tabular-nums">
-                                  {c.remainingNeed} kits &middot;{" "}
-                                  {c.vulnerableCount} people
-                                </td>
-                                <td className="px-md py-xs font-mono text-mono-sm text-on-surface-muted text-right tabular-nums">
-                                  +{c.detourKm} km (+{c.etaDeltaMins}m)
+                                <td className="py-1.5 pl-2 text-slate-600">
+                                  {formatSigned(cand.detourKm)} km
                                 </td>
                               </tr>
-                            )
-                          )}
+                            ))}
                         </tbody>
                       </table>
                     </div>
                   )}
-              </div>
-            )}
-          </div>
-
-          {/* Right 4 Cols: Shelter Warden QR Handoff Card */}
-          <div className="lg:col-span-4 bg-surface-elevated border border-outline rounded-md p-xl flex flex-col justify-between gap-md">
-            <div className="flex flex-col gap-sm">
-              <div className="flex items-center justify-between gap-sm">
-                <span className="px-sm py-xs rounded-sm bg-primary-container text-on-primary-container font-mono text-mono-sm">
-                  HMAC-SHA256 SIGNED QR
-                </span>
-                <span className="font-mono text-mono-sm text-on-surface-muted">
-                  EN / తెలుగు / हिन्दी
-                </span>
-              </div>
-              <h2 className="font-title text-title-md text-on-surface">
-                Shelter Warden QR Handoff
-              </h2>
-              <p className="font-body text-body-sm text-on-surface-secondary">
-                1. Point your phone camera at this code &rarr; 2. Pick English /
-                తెలుగు / हिन्दी &rarr; 3. Tap Confirm Delivery &amp; hit Refresh
-                here.
-              </p>
+                </motion.div>
+              )}
             </div>
 
-            <div className="flex flex-col items-center justify-center bg-surface border border-outline rounded-md p-lg gap-sm">
-              {handoffUrl ? (
+            {/* RIGHT: Shelter Warden QR Card */}
+            <div className="lg:col-span-5 rounded-2xl bg-white border border-[#EAE7E1] p-6 sm:p-7 shadow-card flex flex-col items-center text-center">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold mb-3">
+                <QrCode className="w-3.5 h-3.5" />
+                Shelter Warden QR Handoff
+              </div>
+
+              <h3 className="font-display text-lg font-bold text-slate-900">
+                Confirm delivery on a phone
+              </h3>
+
+              <div className="mt-4 grid grid-cols-3 gap-2 w-full text-[11px] text-slate-600">
+                <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] px-2 py-2">
+                  <strong className="text-slate-900">1.</strong> Scan with phone
+                </div>
+                <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] px-2 py-2">
+                  <strong className="text-slate-900">2.</strong> Pick language
+                </div>
+                <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] px-2 py-2">
+                  <strong className="text-slate-900">3.</strong> Tap Received
+                </div>
+              </div>
+
+              <div className="my-5 p-4 rounded-2xl bg-white border border-[#EAE7E1] shadow-sm">
                 <QRCodeSVG
-                  value={handoffUrl}
-                  size={156}
+                  value={qrFullUrl}
+                  size={172}
                   bgColor="#FFFFFF"
                   fgColor="#0F172A"
                   level="M"
                 />
-              ) : (
-                <div className="w-[156px] h-[156px] bg-surface-muted rounded flex items-center justify-center font-mono text-mono-sm text-on-surface-muted">
-                  Select a dispatch
-                </div>
-              )}
-              {activeDispatch && (
-                <span className="font-mono text-mono-sm text-on-surface-muted text-center">
-                  {activeDispatch.dispatchId} &middot;{" "}
-                  {activeDispatch.shelterName}
-                </span>
-              )}
-            </div>
+              </div>
 
-            <div className="flex items-center justify-between gap-sm pt-sm border-t border-outline">
-              <span className="font-mono text-mono-sm text-on-surface-muted truncate">
-                Token: {activeDispatch?.handoffToken?.slice(0, 12) || "—"}...
-              </span>
-              <a
-                href={localHandoffPath}
+              <Link
+                href={qrPath}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-xs px-md py-xs rounded bg-primary text-on-primary font-label text-label-md hover:opacity-90 shrink-0"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-[#EAE7E1] bg-[#FAF9F7] hover:bg-slate-100 text-xs font-semibold text-slate-800 transition-colors"
               >
-                <span className="material-symbols-outlined text-title-md">
-                  open_in_new
-                </span>
-                <span>Open Mobile View</span>
-              </a>
-            </div>
-          </div>
-        </section>
+                Open Mobile View
+                <ExternalLink className="w-3.5 h-3.5" />
+              </Link>
 
-        {/* Async Event Pipeline (SQS + DLQ + Worker Lambda -> Amazon SNS) */}
-        <section className="bg-surface-elevated border border-outline-strong rounded-md p-xl flex flex-col gap-md">
-          <div className="flex flex-wrap items-center justify-between gap-md border-b border-outline pb-md">
-            <div className="flex flex-col gap-xs">
-              <div className="flex items-center gap-sm">
-                <span className="px-sm py-xs rounded-sm bg-secondary text-on-secondary font-mono text-mono-sm">
-                  SQS + DLQ SAFETY NET
-                </span>
-                <h2 className="font-headline text-headline-md text-on-surface">
-                  Background Alert Queue (SQS + Failed-Alert Box)
-                </h2>
-              </div>
-              <p className="font-body text-body-sm text-on-surface-secondary">
-                Alerts send in the background. If an alert fails 3 times, it
-                lands in the Failed-Alert Box (DLQ) so the app never crashes.
+              <p className="mt-3 text-xs text-slate-500">
+                Works in English, తెలుగు, and हिन्दी — no app required.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-sm shrink-0">
-              <button
-                type="button"
-                onClick={() => loadAll(true)}
-                className="px-md py-sm rounded bg-surface-elevated border border-outline text-on-surface font-label text-label-md hover:bg-surface-muted"
-              >
-                Refresh Queue
-              </button>
-              <button
-                type="button"
-                disabled={testingDlq}
-                onClick={handleTestDlq}
-                title="Simulates a failed notification to verify DLQ isolation"
-                className="inline-flex items-center gap-xs px-md py-sm rounded bg-warning-container border border-warning text-on-warning-container font-label text-label-md hover:opacity-90 disabled:opacity-50"
-              >
-                <span className="material-symbols-outlined text-title-md">
-                  bug_report
-                </span>
-                <span>
-                  {testingDlq
-                    ? "Testing Safety Net..."
-                    : "Test Failed-Alert Safety Net"}
-                </span>
-              </button>
-              <button
-                type="button"
-                disabled={
-                  purgingDlq ||
-                  ((queueHealth?.dlqMessages ?? 0) === 0 &&
-                    (queueHealth?.messagesVisible ?? 0) === 0)
-                }
-                onClick={handlePurgeDlq}
-                title="Empty the DLQ safety bin"
-                className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-elevated border border-outline text-on-surface font-label text-label-md hover:bg-surface-muted disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <span className="material-symbols-outlined text-title-md">
-                  delete_sweep
-                </span>
-                <span>
-                  {purgingDlq ? "Clearing..." : "Clear Failed-Alert Box"}
-                </span>
-              </button>
-            </div>
           </div>
+        )}
 
-          {dlqNotice && (
-            <div className="bg-warning-container border border-warning rounded-sm p-md font-body text-body-sm text-on-warning-container">
-              {dlqNotice}
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-md">
-            <div className="bg-surface border border-outline rounded-sm p-md">
-              <span className="font-label text-label-sm uppercase text-on-surface-muted block">
-                Waiting in Queue
-              </span>
-              <span className="font-kpi text-headline-md text-on-surface tabular-nums">
-                {queueHealth?.messagesVisible ?? 0}
-              </span>
-            </div>
-            <div className="bg-surface border border-outline rounded-sm p-md">
-              <span className="font-label text-label-sm uppercase text-on-surface-muted block">
-                Sending Now
-              </span>
-              <span className="font-kpi text-headline-md text-on-surface tabular-nums">
-                {queueHealth?.messagesInFlight ?? 0}
-              </span>
-            </div>
-            <div className="bg-surface border border-outline rounded-sm p-md">
-              <span className="font-label text-label-sm uppercase text-on-surface-muted block">
-                Failed-Alert Box (DLQ)
-              </span>
-              <span className="font-kpi text-headline-md text-on-surface tabular-nums">
-                {queueHealth?.dlqMessages ?? 0}
-              </span>
-            </div>
-            <div className="bg-surface border border-outline rounded-sm p-md">
-              <span className="font-label text-label-sm uppercase text-on-surface-muted block">
-                Alerts Sent
-              </span>
-              <span className="font-kpi text-headline-md text-on-surface tabular-nums">
-                {queueHealth?.processedCount ?? 0}
-              </span>
-            </div>
-            <div className="bg-surface border border-outline rounded-sm p-md">
-              <span className="font-label text-label-sm uppercase text-on-surface-muted block">
-                Latest SNS ID
-              </span>
-              <span className="font-mono text-mono-sm text-on-surface truncate block mt-xs">
-                {queueHealth?.lastAsyncSnsMessageId || "—"}
-              </span>
-            </div>
-          </div>
-        </section>
-
-        {/* Tamper-Proof Audit Log */}
-        <section className="flex flex-col gap-md">
-          <div className="flex flex-wrap items-center justify-between gap-md">
+        {/* BOTTOM SECTION: Tabbed Verification & System Health */}
+        <section className="space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h2 className="font-headline text-headline-md text-on-surface">
-                Tamper-Proof Activity Ledger
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+                Verification &amp; System Health
               </h2>
-              <p className="font-body text-body-sm text-on-surface-muted">
-                Every event in <span className="font-mono">WarmHands-Audit</span>{" "}
-                is linked by a SHA-256 hash chain so no record can be silently
-                altered.
+              <p className="text-xs sm:text-sm text-slate-500">
+                Inspect tamper-proof records, async SQS alerts, and cloud cost
+                estimates.
               </p>
             </div>
-            <div className="flex items-center gap-sm">
-              <span className="font-mono text-mono-sm text-on-surface-secondary tabular-nums">
-                {dashboard?.auditLogs.length ?? 0} blocks
-              </span>
-              <button
-                type="button"
-                disabled={verifying}
-                onClick={handleVerifyIntegrity}
-                title="Recompute every SHA-256 block hash to prove zero tampering"
-                className="inline-flex items-center gap-xs px-md py-sm rounded bg-secondary text-on-secondary font-label text-label-md hover:opacity-90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-opacity"
-              >
-                <span className="material-symbols-outlined text-title-md">
-                  verified_user
-                </span>
-                <span>
-                  {verifying
-                    ? "Checking SHA-256 Chain..."
-                    : "Check Log for Tampering"}
-                </span>
-              </button>
+
+            {/* 3-Tab Segmented Switcher */}
+            <div className="inline-flex items-center p-1 rounded-full bg-white border border-[#EAE7E1] shadow-sm self-start">
+              {(
+                [
+                  { id: "history", label: "Delivery History", icon: History },
+                  {
+                    id: "alerts",
+                    label: "Background Alerts (Safety Net)",
+                    icon: AlertTriangle,
+                  },
+                  {
+                    id: "cost",
+                    label: "Running Cost Estimate",
+                    icon: Wallet,
+                  },
+                ] as const
+              ).map((tab) => {
+                const Icon = tab.icon;
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`relative px-3.5 py-2 rounded-full text-xs font-semibold transition-colors flex items-center gap-1.5 ${
+                      active
+                        ? "text-slate-900"
+                        : "text-slate-500 hover:text-slate-800"
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="dispatch-proof-tab"
+                        transition={{
+                          type: "spring",
+                          stiffness: 380,
+                          damping: 32,
+                        }}
+                        className="absolute inset-0 rounded-full bg-[#FAF9F7] border border-[#EAE7E1]"
+                      />
+                    )}
+                    <Icon className="w-3.5 h-3.5 relative z-10 shrink-0" />
+                    <span className="relative z-10 whitespace-nowrap">
+                      {tab.label}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {auditVerify && (
-            <div
-              className={`rounded-md p-md border flex flex-wrap items-center justify-between gap-md ${
-                auditVerify.valid
-                  ? "bg-success-container border-success text-on-success-container"
-                  : "bg-error-container border-error text-on-error-container"
-              }`}
-            >
-              <div className="flex items-center gap-sm">
-                <span className="material-symbols-outlined text-title-md">
-                  {auditVerify.valid ? "verified" : "gpp_bad"}
-                </span>
-                <span className="font-mono text-mono-md font-semibold">
-                  {auditVerify.valid
-                    ? `ZERO TAMPERING DETECTED — ${auditVerify.blocksChecked} SHA-256 Blocks Verified`
-                    : `CHAIN BROKEN AT SEQ ${auditVerify.brokenAtSeq}`}
-                </span>
+          {/* TAB 1: Delivery History */}
+          {activeTab === "history" && (
+            <div className="rounded-2xl bg-white border border-[#EAE7E1] p-6 shadow-card space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-display text-base font-bold text-slate-900">
+                    Tamper-Proof Delivery Timeline
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Every pickup, redirect, and delivery is linked with a
+                    SHA-256 hash chain.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isVerifyingAudit}
+                  onClick={handleVerifyLedger}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
+                >
+                  {isVerifyingAudit ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                  )}
+                  Check for Tampering
+                </button>
               </div>
-              <span className="font-mono text-mono-sm truncate max-w-[360px]">
-                Head: {auditVerify.headHash}
-              </span>
+
+              {auditVerify && (
+                <div
+                  className={`rounded-xl border px-4 py-3 text-xs sm:text-sm flex flex-wrap items-center justify-between gap-2 ${
+                    auditVerify.valid
+                      ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+                      : "bg-rose-50 border-rose-200 text-rose-900"
+                  }`}
+                >
+                  <span className="font-semibold">
+                    {auditVerify.valid
+                      ? `Verified: ${auditVerify.blocksChecked} records untouched`
+                      : `Mismatch detected at block #${auditVerify.brokenAtSeq}`}
+                  </span>
+                  <span className="font-mono text-[11px] opacity-80">
+                    Head: {auditVerify.headHash?.slice(0, 18)}...
+                  </span>
+                </div>
+              )}
+
+              <div className="divide-y divide-[#EAE7E1]">
+                {auditLogs.slice(0, 12).map((ev, i) => (
+                  <div
+                    key={ev.auditId || `${ev.eventType}-${i}`}
+                    className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium text-slate-900">
+                        {getFriendlyEventTitle(ev)}
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                        <span>{ev.clockIst || ev.timestamp}</span>
+                        {ev.eventHash && (
+                          <span className="font-mono text-[11px] text-slate-400">
+                            sha256:{ev.eventHash.slice(0, 14)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-[11px] font-medium shrink-0 self-start sm:self-center">
+                      {ev.deliveryStatus || "Logged"}
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
-          <div className="bg-surface-elevated border border-outline rounded-md overflow-x-auto w-full">
-            <table className="w-full text-left border-collapse">
-              <thead className="bg-surface-muted border-b border-outline">
-                <tr>
-                  <th scope="col" className="px-lg py-md">
-                    <span className="font-label text-label-sm uppercase text-on-surface-secondary">
-                      Seq / Time (IST)
-                    </span>
-                  </th>
-                  <th scope="col" className="px-md py-md">
-                    <span className="font-label text-label-sm uppercase text-on-surface-secondary">
-                      Event Type
-                    </span>
-                  </th>
-                  <th scope="col" className="px-md py-md">
-                    <span className="font-label text-label-sm uppercase text-on-surface-secondary">
-                      SHA-256 Block Hash
-                    </span>
-                  </th>
-                  <th scope="col" className="px-md py-md">
-                    <span className="font-label text-label-sm uppercase text-on-surface-secondary">
-                      Route / Batch Assignment
-                    </span>
-                  </th>
-                  <th scope="col" className="px-lg py-md text-right">
-                    <span className="font-label text-label-sm uppercase text-on-surface-secondary">
-                      Delivery Status
-                    </span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-outline">
-                {loading ? (
-                  <tr>
-                    <td
-                      colSpan={5}
-                      className="px-lg py-xl text-center font-mono text-mono-sm text-on-surface-muted"
-                    >
-                      Loading WarmHands-Audit hash chain...
-                    </td>
-                  </tr>
-                ) : (
-                  dashboard?.auditLogs.map((log) => {
-                    const statusBadge =
-                      log.deliveryStatus === "409_PREVENTED"
-                        ? "bg-error-container text-on-error-container"
-                        : log.deliveryStatus === "IN_TRANSIT" ||
-                          log.deliveryStatus === "REROUTED_SNS" ||
-                          log.deliveryStatus === "QUEUED_SQS"
-                        ? "bg-warning-container text-on-warning-container"
-                        : "bg-success-container text-on-success-container";
-                    return (
-                      <tr
-                        key={log.auditId || log.dispatchId}
-                        className="hover:bg-surface transition-colors duration-state-change ease-state-change"
-                      >
-                        <td className="px-lg py-md">
-                          <div className="flex items-center gap-sm">
-                            <span className="font-mono text-mono-sm px-xs py-0.5 rounded-sm bg-surface-muted border border-outline text-on-surface">
-                              #{log.seq ?? "-"}
-                            </span>
-                            <span className="font-mono text-mono-sm text-on-surface-secondary tabular-nums">
-                              {log.clockIst || log.timestamp}
-                            </span>
-                          </div>
+          {/* TAB 2: Background Alerts (Safety Net) */}
+          {activeTab === "alerts" && (
+            <div className="rounded-2xl bg-white border border-[#EAE7E1] p-6 shadow-card space-y-6">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <h3 className="font-display text-base font-bold text-slate-900">
+                    Async Event Pipeline (SQS + Dead-Letter Queue)
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                    If a text alert fails 3 times, it moves safely to the
+                    Failed-Alert Box instead of crashing the app.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isQueueActing !== null}
+                    onClick={handleTestDlq}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#FFF2EE] hover:bg-[#FCE2D9] border border-[#F7CFC1] text-[#B83E1D] text-xs font-semibold"
+                  >
+                    {isQueueActing === "test" && (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    )}
+                    Send Test Broken Alert
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={
+                      isQueueActing !== null ||
+                      ((queueHealth?.dlqMessages ?? 0) === 0 &&
+                        (queueHealth?.messagesVisible ?? 0) === 0)
+                    }
+                    onClick={handlePurgeDlq}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[#EAE7E1] bg-white hover:bg-slate-50 disabled:opacity-45 text-slate-700 text-xs font-semibold"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Empty Failed Box
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isQueueActing !== null}
+                    onClick={handleRefreshQueue}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[#EAE7E1] bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${
+                        isQueueActing === "refresh" ? "animate-spin" : ""
+                      }`}
+                    />
+                    Refresh
+                  </button>
+                </div>
+              </div>
+
+              {queueNotice && (
+                <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-900">
+                  {queueNotice}
+                </div>
+              )}
+
+              {/* Visual Pipeline Diagram */}
+              <div className="rounded-2xl bg-[#FAF9F7] border border-[#EAE7E1] p-4 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold text-slate-700">
+                <span className="px-3 py-1.5 rounded-full bg-white border border-[#EAE7E1]">
+                  1. Saved in DynamoDB
+                </span>
+                <ArrowRight className="w-4 h-4 text-slate-400" />
+                <span className="px-3 py-1.5 rounded-full bg-white border border-[#EAE7E1]">
+                  2. SQS Queue
+                </span>
+                <ArrowRight className="w-4 h-4 text-slate-400" />
+                <span className="px-3 py-1.5 rounded-full bg-white border border-[#EAE7E1]">
+                  3. Background Worker
+                </span>
+                <ArrowRight className="w-4 h-4 text-slate-400" />
+                <span className="px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800">
+                  4. Amazon SNS Alert Sent
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] p-4">
+                  <div className="text-xs text-slate-500">Waiting in Queue</div>
+                  <div className="mt-1 font-display text-2xl font-bold text-slate-900">
+                    {queueHealth?.messagesVisible ?? 0}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] p-4">
+                  <div className="text-xs text-slate-500">Currently Sending</div>
+                  <div className="mt-1 font-display text-2xl font-bold text-slate-900">
+                    {queueHealth?.messagesInFlight ?? 0}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] p-4">
+                  <div className="text-xs text-slate-500">
+                    Failed-Alert Box (DLQ)
+                  </div>
+                  <div
+                    className={`mt-1 font-display text-2xl font-bold ${
+                      (queueHealth?.dlqMessages ?? 0) > 0
+                        ? "text-[#D94E28]"
+                        : "text-emerald-600"
+                    }`}
+                  >
+                    {queueHealth?.dlqMessages ?? 0}
+                  </div>
+                </div>
+              </div>
+
+              {queueHealth?.lastAsyncSnsMessageId && (
+                <div className="font-mono text-[11px] text-slate-500">
+                  Last SNS MessageId: {queueHealth.lastAsyncSnsMessageId} ·
+                  Worker: {queueHealth.workerFunction}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 3: Running Cost Estimate */}
+          {activeTab === "cost" && (
+            <div className="rounded-2xl bg-white border border-[#EAE7E1] p-6 shadow-card space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-base font-bold text-slate-900">
+                    Estimated Cloud Cost per 10,000 Donations
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Serverless unit economics in AWS Mumbai (
+                    <span className="whitespace-nowrap">ap-south-1</span>)
+                  </p>
+                </div>
+                <span className="px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
+                  ~₹430 / 10k pledges (Post-Free-Tier ~$10.60)
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs sm:text-sm">
+                  <thead>
+                    <tr className="border-b border-[#EAE7E1] text-slate-500">
+                      <th className="py-2.5 pr-4 font-medium">AWS Service</th>
+                      <th className="py-2.5 px-3 font-medium">Volume</th>
+                      <th className="py-2.5 px-3 font-medium">
+                        With Free Tier
+                      </th>
+                      <th className="py-2.5 pl-3 font-medium">
+                        Post Free Tier
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EAE7E1]/70">
+                    {FINOPS_ROWS.map((r) => (
+                      <tr key={r.service}>
+                        <td className="py-2.5 pr-4 font-medium text-slate-900">
+                          {r.service}
                         </td>
-                        <td className="px-md py-md">
-                          <span className="font-mono text-mono-md text-on-surface">
-                            {log.eventType}
-                          </span>
+                        <td className="py-2.5 px-3 text-slate-600">
+                          {r.usage}
                         </td>
-                        <td className="px-md py-md">
-                          <div className="flex flex-col">
-                            <span className="font-mono text-mono-sm text-on-surface">
-                              {log.eventHash
-                                ? `${log.eventHash.slice(0, 16)}...`
-                                : "—"}
-                            </span>
-                            <span className="font-mono text-[10px] text-on-surface-muted">
-                              SNS: {log.snsMessageId}
-                            </span>
-                          </div>
+                        <td className="py-2.5 px-3 font-semibold text-emerald-700">
+                          {r.freeTier}
                         </td>
-                        <td className="px-md py-md">
-                          <span className="font-body text-body-md text-on-surface">
-                            {log.route}
-                          </span>
-                        </td>
-                        <td className="px-lg py-md text-right">
-                          <span
-                            className={`inline-flex px-sm py-xs rounded-sm font-mono text-mono-sm ${statusBadge}`}
-                          >
-                            {log.deliveryStatus}
-                          </span>
+                        <td className="py-2.5 pl-3 text-slate-700">
+                          {r.postFree}
                         </td>
                       </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        {/* Estimated Cloud Cost Panel */}
-        <section className="bg-surface-elevated border border-outline rounded-md p-xl flex flex-col gap-md">
-          <div className="flex flex-wrap items-center justify-between gap-md">
-            <div className="flex flex-col gap-xs">
-              <div className="flex items-center gap-sm">
-                <h2 className="font-headline text-headline-md text-on-surface">
-                  Estimated Cloud Cost (per 10,000 Donations)
-                </h2>
-                <span className="px-sm py-xs rounded-sm bg-surface-muted border border-outline font-mono text-mono-sm text-on-surface-secondary">
-                  FinOps &middot; ap-south-1
-                </span>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-              <p className="font-body text-body-sm text-on-surface-muted">
-                Estimated Free-Tier vs Post-Free-Tier AWS Mumbai cost (zero
-                external API fees)
-              </p>
             </div>
-            <div className="flex flex-wrap items-center gap-sm font-mono text-mono-sm">
-              <span className="px-sm py-xs rounded-sm bg-success-container text-on-success-container">
-                Free-Tier Est: ~$5.25
-              </span>
-              <span className="px-sm py-xs rounded-sm bg-surface-muted border border-outline text-on-surface">
-                Post-Free-Tier Est: ~$12.28 ($0.0012 / pledge)
-              </span>
-            </div>
-          </div>
-
-          <div className="border border-outline rounded-sm overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead className="bg-surface-muted border-b border-outline">
-                <tr>
-                  <th className="px-md py-sm font-label text-label-sm uppercase text-on-surface-secondary">
-                    AWS Service
-                  </th>
-                  <th className="px-md py-sm font-label text-label-sm uppercase text-on-surface-secondary">
-                    Usage Assumption (10k Pledges)
-                  </th>
-                  <th className="px-md py-sm font-label text-label-sm uppercase text-on-surface-secondary">
-                    Estimated Free-Tier
-                  </th>
-                  <th className="px-md py-sm font-label text-label-sm uppercase text-on-surface-secondary text-right">
-                    Estimated Post-Free-Tier
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-outline">
-                {FINOPS_ROWS.map((row) => (
-                  <tr key={row.service}>
-                    <td className="px-md py-sm font-body text-body-sm text-on-surface font-medium">
-                      {row.service}
-                    </td>
-                    <td className="px-md py-sm font-body text-body-sm text-on-surface-secondary">
-                      {row.assumption}
-                    </td>
-                    <td className="px-md py-sm font-mono text-mono-sm text-on-success-container">
-                      {row.freeTier}
-                    </td>
-                    <td className="px-md py-sm font-mono text-mono-sm text-on-surface text-right tabular-nums">
-                      {row.postFree}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          )}
         </section>
-
-        <NextStepFooter
-          backHref="/"
-          backLabel="← Back to Live Map"
-          onResetDemo={handleResetDemo}
-          isResetting={resetting}
-        />
       </main>
-    </>
+
+      <SiteFooter onReset={handleReset} isResetting={isResetting} />
+    </div>
   );
 }

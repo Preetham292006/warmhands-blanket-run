@@ -1,802 +1,722 @@
 "use client";
 
-import { useCallback, useEffect, useState, ChangeEvent } from "react";
+import { useState, useRef } from "react";
+import Link from "next/link";
+import { motion, AnimatePresence } from "framer-motion";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  Coffee,
+  ImagePlus,
+  Loader2,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Upload,
+  X,
+} from "lucide-react";
 import { TopBar } from "@/components/TopBar";
-import { NextStepFooter, PageIntroBanner } from "@/components/PageHelpers";
+import { SiteFooter } from "@/components/SiteFooter";
 import {
   BoundingBox,
+  CreatePledgeResult,
   createPledge,
-  DetectedLabel,
-  fetchDashboard,
   getUploadUrl,
-  Pledge,
+  resetDemoState,
   uploadFileToS3,
 } from "@/lib/api";
 
-const PRESETS = [
-  {
-    id: "jacket",
-    label: "Heavy Quilted Jacket",
-    category: "Heavy Quilted Jacket",
-    quantity: 4,
-    notes: "Clean heavy quilted winter jackets, Size L, intact zippers",
-  },
-  {
-    id: "blanket",
-    label: "Thermal Wool Blanket",
-    category: "Thermal Wool Blanket",
-    quantity: 5,
-    notes: "Thick wool blankets, clean and folded for night shelter use",
-  },
-  {
-    id: "hoodie",
-    label: "Fleece Pullover Hoodie",
-    category: "Fleece Pullover Hoodie",
-    quantity: 3,
-    notes: "Warm fleece hoodies, medium thickness, good condition",
-  },
+const ITEM_PRESETS = [
+  { label: "Winter Jacket", itemCategory: "Winter Jacket", notes: "Clean, intact zipper, insulated inner lining" },
+  { label: "Wool Blanket", itemCategory: "Wool Blanket", notes: "Heavy thermal fleece/wool blanket, washed" },
+  { label: "Fleece Hoodie", itemCategory: "Fleece Hoodie", notes: "Thick winter pullover, good condition" },
 ];
 
-export default function DonorIntakePage() {
-  const [donorName, setDonorName] = useState("Aarav Sharma");
-  const [hostelZone, setHostelZone] = useState("MVSR Hostel-B");
-  const [itemCategory, setItemCategory] = useState("Heavy Quilted Jacket");
-  const [quantity, setQuantity] = useState(4);
+const HOSTEL_POINTS = [
+  "Hostel-A (MVSR North Gate)",
+  "Hostel-B (Nadergul Block)",
+  "Hostel-C (Main Campus Hub)",
+];
+
+export default function DonateIntakePage() {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [donorName, setDonorName] = useState("Ananya Sharma");
+  const [hostelZone, setHostelZone] = useState(HOSTEL_POINTS[0]);
+  const [itemCategory, setItemCategory] = useState("Winter Jacket");
+  const [quantity, setQuantity] = useState(2);
   const [conditionNotes, setConditionNotes] = useState(
-    "Clean heavy quilted winter jackets, Size L, intact zippers"
+    "Clean, intact zipper, insulated inner lining"
   );
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [testingGuardrail, setTestingGuardrail] = useState(false);
-  const [step1Done, setStep1Done] = useState(false);
-  const [step2Done, setStep2Done] = useState(false);
-  const [step3Done, setStep3Done] = useState(false);
-  const [showRawJson, setShowRawJson] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [guardrailRejection, setGuardrailRejection] = useState<{
-    httpStatus: number;
-    code: string;
-    message: string;
-    detectedLabels?: DetectedLabel[];
-    originalPledgeId?: string;
-  } | null>(null);
-  const [createdPledge, setCreatedPledge] = useState<Pledge | null>(null);
-  const [boundingBoxes, setBoundingBoxes] = useState<BoundingBox[]>([]);
-  const [latencyMs, setLatencyMs] = useState<number | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
 
-  const [syncing, setSyncing] = useState(false);
-  const [syncLatencyMs, setSyncLatencyMs] = useState<number | null>(null);
-  const [openShelterCount, setOpenShelterCount] = useState<number | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitPhase, setSubmitPhase] = useState<string>("");
+  const [result, setResult] = useState<CreatePledgeResult | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isTechOpen, setIsTechOpen] = useState(false);
+  const [isResetting, setIsResetting] = useState(false);
 
-  const syncTelemetry = useCallback(async (isManual = false) => {
-    try {
-      if (isManual) setSyncing(true);
-      const { data, latencyMs: apiMs } = await fetchDashboard();
-      setSyncLatencyMs(apiMs);
-      setOpenShelterCount(data.summary.openSheltersCount);
-    } catch {
-      // Non-blocking telemetry refresh
-    } finally {
-      setSyncing(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    syncTelemetry(false);
-  }, [syncTelemetry]);
-
-  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  function handleFilePicked(file: File | null) {
     if (!file) return;
-    if (!["image/jpeg", "image/jpg", "image/png"].includes(file.type)) {
-      setError("Please select a JPEG or PNG garment photo.");
+    if (!file.type.startsWith("image/")) {
+      setErrorMsg("Please select a JPEG or PNG photo.");
       return;
     }
-    setError(null);
-    setGuardrailRejection(null);
+    setErrorMsg(null);
+    setResult(null);
     setSelectedFile(file);
-    setPreviewUrl(URL.createObjectURL(file));
-    setStep1Done(false);
-    setStep2Done(false);
-    setStep3Done(false);
-    setCreatedPledge(null);
-    setBoundingBoxes([]);
-  };
+    const readerUrl = URL.createObjectURL(file);
+    setPreviewUrl(readerUrl);
+  }
 
-  const applyPreset = (preset: (typeof PRESETS)[number]) => {
-    setItemCategory(preset.category);
-    setQuantity(preset.quantity);
-    setConditionNotes(preset.notes);
-  };
+  function clearPhoto() {
+    setSelectedFile(null);
+    setPreviewUrl(null);
+    setResult(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }
 
-  const handleCommitPledge = async () => {
-    setSubmitting(true);
-    setError(null);
-    setGuardrailRejection(null);
-    setCreatedPledge(null);
-    setBoundingBoxes([]);
-    setStep1Done(false);
-    setStep2Done(false);
-    setStep3Done(false);
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setErrorMsg(null);
+    setIsSubmitting(true);
+    setResult(null);
 
     try {
-      let s3Key = "";
+      let s3Key: string | undefined;
       if (selectedFile) {
-        const contentType =
-          selectedFile.type === "image/png" ? "image/png" : "image/jpeg";
-        const uploadMeta = await getUploadUrl(selectedFile.name, contentType);
-        await uploadFileToS3(uploadMeta.uploadUrl, selectedFile, contentType);
-        s3Key = uploadMeta.s3Key;
+        setSubmitPhase("Uploading photo safely...");
+        const ct = selectedFile.type || "image/jpeg";
+        const presign = await getUploadUrl(selectedFile.name, ct);
+        await uploadFileToS3(presign.uploadUrl, selectedFile, ct);
+        s3Key = presign.s3Key;
       }
-      setStep1Done(true);
 
+      setSubmitPhase("Checking warmth & item type...");
       const res = await createPledge({
-        donorName,
+        donorName: donorName.trim() || "Campus Donor",
         hostelZone,
-        itemCategory,
-        quantity,
-        conditionNotes,
-        s3Key: s3Key || undefined,
+        itemCategory: itemCategory.trim() || "Winter Gear",
+        quantity: Math.max(1, Number(quantity) || 1),
+        conditionNotes: conditionNotes.trim() || "Clean winter clothing",
+        s3Key,
       });
 
-      setLatencyMs(res.latencyMs);
-
-      if (!res.ok) {
-        setStep2Done(true);
-        setGuardrailRejection({
-          httpStatus: res.httpStatus,
-          code: res.error || `HTTP_${res.httpStatus}`,
-          message:
-            res.message || `Pledge rejected with HTTP ${res.httpStatus}`,
-          detectedLabels: res.detectedLabels,
-          originalPledgeId: res.originalPledgeId,
-        });
-        return;
-      }
-
-      setStep2Done(true);
-      setStep3Done(true);
-      if (res.pledge) {
-        setCreatedPledge(res.pledge);
-        setBoundingBoxes(res.pledge.boundingBoxes || []);
-      }
-      await syncTelemetry(false);
+      setSubmitPhase("Matching shelter...");
+      setResult(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to submit pledge");
+      setErrorMsg(err instanceof Error ? err.message : "Failed to verify donation");
     } finally {
-      setSubmitting(false);
+      setIsSubmitting(false);
+      setSubmitPhase("");
     }
-  };
+  }
 
-  const handleTestInvalidGuardrail = async () => {
-    setTestingGuardrail(true);
-    setError(null);
-    setGuardrailRejection(null);
-    setCreatedPledge(null);
-    setBoundingBoxes([]);
-    setStep1Done(true);
-    setStep2Done(false);
-    setStep3Done(false);
-
+  async function handleTestInvalidItem() {
+    setErrorMsg(null);
+    setIsSubmitting(true);
+    setResult(null);
+    setSubmitPhase("Checking sample coffee cup with AI...");
     try {
       const res = await createPledge({
-        donorName,
+        donorName: donorName.trim() || "Demo Visitor",
         hostelZone,
-        itemCategory: "Ceramic Mug (Invalid Test)",
+        itemCategory: "Coffee Mug",
         quantity: 1,
-        conditionNotes: "Guardrail verification sample",
+        conditionNotes: "Sample non-winter item guardrail test",
         testInvalidItem: true,
       });
-      setLatencyMs(res.latencyMs);
-      setStep2Done(true);
-      if (!res.ok) {
-        setGuardrailRejection({
-          httpStatus: res.httpStatus,
-          code: res.error || "UNSUPPORTED_ITEM",
-          message: res.message || "Non-winter item rejected by Rekognition.",
-          detectedLabels: res.detectedLabels,
-        });
-      }
+      setResult(res);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Guardrail verification failed"
-      );
+      setErrorMsg(err instanceof Error ? err.message : "Guardrail test failed");
     } finally {
-      setTestingGuardrail(false);
+      setIsSubmitting(false);
+      setSubmitPhase("");
     }
-  };
+  }
 
-  const humanSummary = (() => {
-    if (guardrailRejection) {
-      if (guardrailRejection.code === "DUPLICATE_PHOTO") {
-        return `Blocked! That exact photo was already submitted (${guardrailRejection.originalPledgeId || "earlier pledge"}).`;
-      }
-      const seenLabel =
-        guardrailRejection.detectedLabels?.[0]?.name?.toLowerCase() ||
-        "coffee cup";
-      return `Blocked! The AI saw a ${seenLabel} instead of winter clothes, so nothing was saved.`;
+  async function handleReset() {
+    setIsResetting(true);
+    try {
+      await resetDemoState();
+      setResult(null);
+      setErrorMsg(null);
+    } finally {
+      setIsResetting(false);
     }
-    if (createdPledge) {
-      if (createdPledge.gradingSource === "text-heuristic") {
-        return `Saved! Graded ${createdPledge.warmthGrade} from your notes (no photo attached) and matched to ${createdPledge.recommendedShelter}.`;
-      }
-      const pct = Math.round(Number(createdPledge.confidence || 0) * 100);
-      return `Approved! The AI spotted ${createdPledge.itemType} (${pct}%) and matched it to ${createdPledge.recommendedShelter}.`;
+  }
+
+  const boundingBoxes: BoundingBox[] =
+    result?.pledge?.boundingBoxes ?? result?.boundingBoxes ?? [];
+  const detectedLabels =
+    result?.pledge?.detectedLabels ?? result?.detectedLabels ?? [];
+  const isApproved = Boolean(result?.ok && result?.pledge);
+  const isUnsupported = result?.httpStatus === 422 || result?.error === "UNSUPPORTED_ITEM";
+  const isDuplicate = result?.httpStatus === 409 || result?.error === "DUPLICATE_PHOTO";
+  const isNoPhoto = isApproved && result?.pledge?.gradingSource === "text-heuristic";
+
+  function getFriendlyHeadline() {
+    if (!result) return "";
+    if (isDuplicate) {
+      return `This exact photo was already donated under ${
+        result.originalPledgeId || "a prior pledge"
+      }. Duplicate blocked.`;
     }
-    return null;
-  })();
+    if (isUnsupported) {
+      const topLabel = detectedLabels[0]?.name || "a non-winter item";
+      return `Not winter gear — our AI spotted ${topLabel.toLowerCase()}, so nothing was saved.`;
+    }
+    if (isNoPhoto && result.pledge) {
+      return `Saved for quick manual review (no photo attached) · Assigned to ${result.pledge.recommendedShelter}.`;
+    }
+    if (isApproved && result.pledge) {
+      const top = detectedLabels[0]?.name?.toLowerCase() || "winter gear";
+      return `Verified! We detected ${top} (${result.pledge.warmthGrade}) and assigned it to ${result.pledge.recommendedShelter}.`;
+    }
+    return result.message || "Verification completed.";
+  }
 
   return (
-    <>
-      <TopBar
-        onRefresh={() => syncTelemetry(true)}
-        isRefreshing={syncing}
-        lastLatencyMs={syncLatencyMs}
-      />
+    <div className="min-h-screen flex flex-col bg-[#FAF9F7] text-slate-900">
+      <TopBar onReset={handleReset} isResetting={isResetting} />
 
-      <main className="flex-1 w-full max-w-[1440px] mx-auto px-xl py-xl flex flex-col gap-lg">
-        <PageIntroBanner
-          purpose="Upload a winter jacket or blanket photo — AI verifies it and blocks fakes or repeats."
-          tryThis="Try Fake Item (Coffee Cup) or upload your own jacket photo."
-        />
-
-        <div className="flex flex-wrap items-center justify-between gap-md">
-          <div>
-            <h1 className="font-headline text-headline-lg text-on-surface">
-              2. Donate Winter Gear &amp; AI Photo Check
-            </h1>
-            <p className="font-body text-body-md text-on-surface-secondary">
-              Photos are checked by Amazon Rekognition across{" "}
-              {openShelterCount !== null
-                ? `${openShelterCount} open Hyderabad shelters`
-                : "Hyderabad shelters"}
-              . Non-winter items and duplicate photos are automatically blocked.
-            </p>
-          </div>
-          <div className="flex items-center gap-sm">
-            <button
-              type="button"
-              disabled={testingGuardrail || submitting}
-              onClick={handleTestInvalidGuardrail}
-              title="Tests what happens if someone uploads a coffee cup instead of winter clothes"
-              className="inline-flex items-center gap-xs px-md py-sm rounded bg-error-container border border-error text-on-error-container font-label text-label-md hover:opacity-90 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error transition-opacity"
-            >
-              <span className="material-symbols-outlined text-title-md">
-                gpp_maybe
-              </span>
-              <span>
-                {testingGuardrail
-                  ? "Checking Coffee Cup..."
-                  : "Try Fake Item (Coffee Cup)"}
-              </span>
-              <span className="ml-xs px-xs py-0.5 rounded-sm bg-surface-elevated/80 font-mono text-[10px]">
-                HTTP 422
-              </span>
-            </button>
-          </div>
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-14">
+        {/* Clean Centered Header */}
+        <div className="text-center max-w-2xl mx-auto mb-10">
+          <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
+            Donate winter gear
+          </h1>
+          <p className="mt-2.5 text-sm sm:text-base text-slate-600">
+            Upload a photo so we can verify warmth and match it to the shelter
+            that needs it most.
+          </p>
         </div>
 
-        {error && (
-          <div className="bg-error-container border border-error rounded-md p-md flex items-center justify-between gap-md">
-            <span className="font-body text-body-sm text-on-error-container">
-              {error}
-            </span>
-            <button
-              type="button"
-              onClick={() => setError(null)}
-              className="font-mono text-mono-sm text-on-error-container underline"
+        {errorMsg && (
+          <div className="mb-6 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          {/* LEFT COLUMN: Upload + Form */}
+          <div className="lg:col-span-6 space-y-5">
+            <form
+              onSubmit={handleSubmit}
+              className="rounded-2xl bg-white border border-[#EAE7E1] p-6 shadow-card space-y-5"
             >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {guardrailRejection && (
-          <div className="bg-error-container border border-error rounded-md p-lg flex flex-col gap-sm">
-            <div className="flex items-center justify-between gap-md">
-              <div className="flex items-center gap-sm">
-                <span className="material-symbols-outlined text-on-error-container text-title-md">
-                  block
-                </span>
-                <span className="font-title text-title-md text-on-error-container">
-                  {humanSummary}
-                </span>
-              </div>
-              <span className="font-mono text-mono-sm text-on-error-container shrink-0">
-                HTTP {guardrailRejection.httpStatus} &middot;{" "}
-                {guardrailRejection.code}
-              </span>
-            </div>
-            <p className="font-body text-body-sm text-on-error-container">
-              {guardrailRejection.message}
-              {guardrailRejection.originalPledgeId
-                ? ` Original Pledge: ${guardrailRejection.originalPledgeId}`
-                : ""}
-            </p>
-            {guardrailRejection.detectedLabels &&
-              guardrailRejection.detectedLabels.length > 0 && (
-                <div className="flex flex-wrap gap-xs pt-xs">
-                  {guardrailRejection.detectedLabels.map((lbl) => (
-                    <span
-                      key={lbl.name}
-                      className="px-sm py-xs rounded-sm bg-surface-elevated border border-error text-on-error-container font-mono text-mono-sm"
+              {/* Photo Upload Zone */}
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="text-sm font-semibold text-slate-900">
+                    Gear Photo
+                  </label>
+                  {previewUrl && (
+                    <button
+                      type="button"
+                      onClick={clearPhoto}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-800"
                     >
-                      {lbl.name} ({lbl.confidence}%)
-                    </span>
-                  ))}
-                </div>
-              )}
-          </div>
-        )}
-
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-xl items-stretch">
-          {/* Left Pane: Garment Photo + SVG Bounding Box Overlay + Donor Form */}
-          <div className="lg:col-span-6 bg-surface-elevated border border-outline rounded-md p-xl flex flex-col gap-lg">
-            <div className="flex items-center justify-between gap-md">
-              <h2 className="font-title text-title-md text-on-surface">
-                1. Garment Photo &amp; Donor Details
-              </h2>
-              <span className="font-mono text-mono-sm text-on-surface-muted">
-                SHA-256 Dedupe &middot; JPEG / PNG
-              </span>
-            </div>
-
-            {/* Dropzone with SVG Bounding Box Overlay */}
-            <div className="border border-dashed border-outline-strong rounded-md bg-surface p-xl flex flex-col items-center justify-center gap-md text-center">
-              {previewUrl ? (
-                <div className="relative inline-block max-w-[260px] rounded-md overflow-hidden border border-outline bg-code-surface">
-                  <img
-                    src={previewUrl}
-                    alt="Selected garment preview"
-                    className="w-[260px] h-[220px] object-contain block"
-                  />
-                  {boundingBoxes.length > 0 && (
-                    <svg
-                      viewBox="0 0 100 100"
-                      preserveAspectRatio="none"
-                      className="absolute inset-0 w-full h-full pointer-events-none"
-                      aria-label="Rekognition bounding boxes"
-                    >
-                      {boundingBoxes.map((box, idx) => (
-                        <g key={`${box.label}-${idx}`}>
-                          <rect
-                            x={box.left * 100}
-                            y={box.top * 100}
-                            width={box.width * 100}
-                            height={box.height * 100}
-                            fill="rgba(217, 93, 57, 0.12)"
-                            stroke="#D95D39"
-                            strokeWidth="1.2"
-                          />
-                        </g>
-                      ))}
-                    </svg>
+                      <X className="w-3.5 h-3.5" />
+                      Remove photo
+                    </button>
                   )}
-                  {boundingBoxes.map((box, idx) => (
-                    <span
-                      key={`badge-${box.label}-${idx}`}
-                      style={{
-                        left: `${Math.min(72, Math.max(2, box.left * 100))}%`,
-                        top: `${Math.min(86, Math.max(2, box.top * 100))}%`,
-                      }}
-                      className="absolute px-1.5 py-0.5 rounded-sm bg-primary text-on-primary font-mono text-[10px] font-semibold shadow-sm pointer-events-none"
-                    >
-                      {box.label} {box.confidence}%
-                    </span>
-                  ))}
                 </div>
-              ) : (
-                <div className="w-20 h-20 rounded-md bg-surface-muted border border-outline flex items-center justify-center">
-                  <span className="material-symbols-outlined text-on-surface-secondary text-headline-lg">
-                    add_a_photo
-                  </span>
-                </div>
-              )}
 
-              <div className="flex flex-col gap-xs">
-                <p className="font-title text-title-md text-on-surface">
-                  {selectedFile
-                    ? selectedFile.name
-                    : "No photo attached (notes-only check still works)"}
-                </p>
-                <p className="font-body text-body-sm text-on-surface-muted">
-                  Attach a winter jacket or blanket photo for live AI bounding
-                  boxes, or submit directly with notes below.
-                </p>
-              </div>
-              <div className="flex items-center gap-sm">
-                <label className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-elevated border border-outline text-on-surface font-label text-label-md hover:bg-surface-muted cursor-pointer transition-colors">
-                  <span className="material-symbols-outlined text-title-md">
-                    upload_file
-                  </span>
-                  <span>Choose Photo (JPEG / PNG)</span>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png"
-                    onChange={handleFileChange}
-                    className="sr-only"
-                  />
-                </label>
-                {selectedFile && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedFile(null);
-                      setPreviewUrl(null);
-                      setBoundingBoxes([]);
+                {!previewUrl ? (
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsDragging(true);
                     }}
-                    className="px-md py-sm rounded border border-outline text-on-surface-secondary font-label text-label-md hover:bg-surface-muted"
-                  >
-                    Clear Photo
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Quick-Fill Category Presets */}
-            <div className="flex flex-col gap-xs">
-              <span className="font-label text-label-md text-on-surface">
-                Quick-Fill Winter Gear Presets
-              </span>
-              <div className="grid grid-cols-3 gap-sm">
-                {PRESETS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => applyPreset(preset)}
-                    className={`text-left rounded-md p-sm border transition-colors ${
-                      itemCategory === preset.category
-                        ? "border-primary bg-surface"
-                        : "border-outline bg-surface-elevated hover:border-outline-strong"
+                    onDragLeave={() => setIsDragging(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setIsDragging(false);
+                      handleFilePicked(e.dataTransfer.files?.[0] || null);
+                    }}
+                    onClick={() => fileInputRef.current?.click()}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        fileInputRef.current?.click();
+                      }
+                    }}
+                    className={`rounded-2xl border-2 border-dashed p-8 text-center cursor-pointer transition-all ${
+                      isDragging
+                        ? "border-[#D94E28] bg-[#FFF2EE]"
+                        : "border-slate-200 hover:border-[#D94E28]/60 hover:bg-[#FAF9F7]"
                     }`}
                   >
-                    <span className="font-label text-label-sm text-on-surface block">
-                      {preset.label}
-                    </span>
-                    <span className="font-mono text-mono-sm text-on-surface-muted">
-                      Qty {preset.quantity}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Donor Form Fields */}
-            <div className="grid grid-cols-2 gap-md">
-              <div className="flex flex-col gap-xs">
-                <label
-                  htmlFor="donor-name"
-                  className="font-label text-label-md text-on-surface"
-                >
-                  Donor Name
-                </label>
-                <input
-                  id="donor-name"
-                  type="text"
-                  value={donorName}
-                  onChange={(e) => setDonorName(e.target.value)}
-                  className="w-full rounded bg-surface-elevated border border-outline text-on-surface font-body text-body-md px-md py-sm focus:border-primary focus:outline-none"
-                />
-              </div>
-
-              <div className="flex flex-col gap-xs">
-                <label
-                  htmlFor="hostel-zone"
-                  className="font-label text-label-md text-on-surface"
-                >
-                  Pickup Hostel
-                </label>
-                <select
-                  id="hostel-zone"
-                  value={hostelZone}
-                  onChange={(e) => setHostelZone(e.target.value)}
-                  className="w-full rounded bg-surface-elevated border border-outline text-on-surface font-body text-body-md px-md py-sm focus:border-primary focus:outline-none"
-                >
-                  <option value="MVSR Hostel-B">
-                    MVSR Hostel-B (Main Campus)
-                  </option>
-                  <option value="Hostel-A">Hostel-A (North Wing)</option>
-                  <option value="Hostel-C">Hostel-C (PG Annex)</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-md">
-              <div className="col-span-2 flex flex-col gap-xs">
-                <label
-                  htmlFor="item-category"
-                  className="font-label text-label-md text-on-surface"
-                >
-                  Garment Type
-                </label>
-                <input
-                  id="item-category"
-                  type="text"
-                  value={itemCategory}
-                  onChange={(e) => setItemCategory(e.target.value)}
-                  className="w-full rounded bg-surface-elevated border border-outline text-on-surface font-body text-body-md px-md py-sm focus:border-primary focus:outline-none"
-                />
-              </div>
-              <div className="flex flex-col gap-xs">
-                <label
-                  htmlFor="item-qty"
-                  className="font-label text-label-md text-on-surface"
-                >
-                  Quantity
-                </label>
-                <input
-                  id="item-qty"
-                  type="number"
-                  min={1}
-                  max={100}
-                  value={quantity}
-                  onChange={(e) =>
-                    setQuantity(Math.max(1, Number(e.target.value) || 1))
-                  }
-                  className="w-full rounded bg-surface-elevated border border-outline text-on-surface font-body text-body-md px-md py-sm focus:border-primary focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-xs">
-              <label
-                htmlFor="condition-notes"
-                className="font-label text-label-md text-on-surface"
-              >
-                Condition Notes
-              </label>
-              <textarea
-                id="condition-notes"
-                rows={2}
-                value={conditionNotes}
-                onChange={(e) => setConditionNotes(e.target.value)}
-                className="w-full rounded bg-surface-elevated border border-outline text-on-surface font-body text-body-md px-md py-sm focus:border-primary focus:outline-none"
-              />
-            </div>
-          </div>
-
-          {/* Right Pane: AI Inspection Result */}
-          <div className="lg:col-span-6 bg-surface-elevated border border-outline rounded-md p-xl flex flex-col justify-between gap-lg">
-            <div className="flex flex-col gap-lg">
-              <div className="flex items-center justify-between gap-md">
-                <h2 className="font-title text-title-md text-on-surface">
-                  2. Live AI Verification Result
-                </h2>
-                <span className="font-mono text-mono-sm text-on-success-container bg-success-container px-sm py-xs rounded-sm tabular-nums">
-                  {latencyMs !== null ? `Total: ${latencyMs}ms` : "Ready"}
-                </span>
-              </div>
-
-              {/* Step-by-step execution pills */}
-              <div className="flex flex-wrap items-center gap-sm">
-                <div
-                  className={`inline-flex items-center gap-xs px-md py-sm rounded-sm border font-mono text-mono-sm ${
-                    step1Done
-                      ? "bg-success-container text-on-success-container border-success"
-                      : "bg-surface-muted text-on-surface border-outline"
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-title-md">
-                    {step1Done ? "check_circle" : "cloud_upload"}
-                  </span>
-                  <span>
-                    1.{" "}
-                    {selectedFile
-                      ? "S3 + SHA-256"
-                      : "Text Heuristic (no photo)"}
-                  </span>
-                </div>
-                <span className="material-symbols-outlined text-on-surface-muted text-title-md">
-                  arrow_forward
-                </span>
-                <div
-                  className={`inline-flex items-center gap-xs px-md py-sm rounded-sm border font-mono text-mono-sm ${
-                    guardrailRejection
-                      ? "bg-error-container text-on-error-container border-error"
-                      : step2Done
-                      ? "bg-success-container text-on-success-container border-success"
-                      : "bg-surface-muted text-on-surface border-outline"
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-title-md">
-                    {guardrailRejection
-                      ? "block"
-                      : step2Done
-                      ? "check_circle"
-                      : "visibility"}
-                  </span>
-                  <span>2. AI Photo Gate</span>
-                </div>
-                <span className="material-symbols-outlined text-on-surface-muted text-title-md">
-                  arrow_forward
-                </span>
-                <div
-                  className={`inline-flex items-center gap-xs px-md py-sm rounded-sm border font-mono text-mono-sm ${
-                    step3Done
-                      ? "bg-success-container text-on-success-container border-success"
-                      : "bg-surface-muted text-on-surface border-outline"
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-title-md">
-                    {step3Done ? "check_circle" : "schedule"}
-                  </span>
-                  <span>3. Saved &amp; Matched</span>
-                </div>
-              </div>
-
-              {/* Bold Plain-English Summary */}
-              {createdPledge && humanSummary && (
-                <div className="bg-success-container border border-success rounded-md p-md flex flex-col gap-xs">
-                  <div className="flex items-center justify-between gap-sm">
-                    <span className="font-title text-title-md text-on-success-container">
-                      {humanSummary}
-                    </span>
-                    <span className="font-mono text-mono-sm text-on-success-container shrink-0">
-                      201 OK
-                    </span>
-                  </div>
-                  <span className="font-mono text-mono-sm text-on-success-container">
-                    ID: {createdPledge.pledgeId} &middot;{" "}
-                    {createdPledge.warmthGrade}
-                  </span>
-                </div>
-              )}
-
-              {/* Confidence-Gated Triage Status + Detected Labels */}
-              {createdPledge && (
-                <div className="flex flex-wrap items-center gap-sm">
-                  <span
-                    className={`px-sm py-xs rounded-sm font-mono text-mono-sm ${
-                      createdPledge.status === "AUTO_VERIFIED"
-                        ? "bg-success-container text-on-success-container border border-success"
-                        : "bg-warning-container text-on-warning-container border border-warning"
-                    }`}
-                  >
-                    Triage Gate: {createdPledge.status} (
-                    {createdPledge.gradingSource === "text-heuristic"
-                      ? "Text Heuristic (no photo)"
-                      : createdPledge.status === "AUTO_VERIFIED"
-                      ? "Winter Label >= 80%"
-                      : "Human-in-the-Loop Review"}
-                    )
-                  </span>
-                  {boundingBoxes.length > 0 && (
-                    <span className="px-sm py-xs rounded-sm bg-primary-container text-on-primary-container font-mono text-mono-sm">
-                      {boundingBoxes.length} Bounding{" "}
-                      {boundingBoxes.length === 1 ? "Box" : "Boxes"} Drawn
-                    </span>
-                  )}
-                </div>
-              )}
-
-              {createdPledge?.detectedLabels &&
-                createdPledge.detectedLabels.length > 0 && (
-                  <div className="flex flex-col gap-xs">
-                    <span className="font-label text-label-sm uppercase text-on-surface-secondary">
-                      What Amazon Rekognition Detected
-                    </span>
-                    <div className="flex flex-wrap gap-xs">
-                      {createdPledge.detectedLabels.map((lbl) => (
-                        <span
-                          key={lbl.name}
-                          className="px-sm py-xs rounded-sm bg-primary-container text-on-primary-container font-mono text-mono-sm"
-                        >
-                          {lbl.name} ({lbl.confidence}%)
-                        </span>
-                      ))}
+                    <div className="mx-auto w-12 h-12 rounded-2xl bg-[#FFF2EE] text-[#D94E28] flex items-center justify-center mb-3">
+                      <ImagePlus className="w-6 h-6" />
+                    </div>
+                    <div className="text-sm font-semibold text-slate-900">
+                      Drop a jacket or blanket photo here
+                    </div>
+                    <div className="mt-1 text-xs text-slate-500">
+                      or click to browse JPEG / PNG · Optional for text-only pledges
                     </div>
                   </div>
-                )}
+                ) : (
+                  <div className="rounded-2xl bg-[#FAF9F7] border border-[#EAE7E1] p-4 flex flex-col items-center">
+                    {/* Exact aspect-ratio image wrapper for bounding boxes */}
+                    <div className="relative inline-block overflow-hidden rounded-xl border border-[#EAE7E1] bg-white">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={previewUrl}
+                        alt="Uploaded winter gear preview"
+                        className="block max-h-[260px] w-auto max-w-full"
+                      />
 
-              {!createdPledge && !guardrailRejection && (
-                <div className="bg-surface border border-outline rounded-md p-lg flex flex-col gap-xs">
-                  <span className="font-title text-title-md text-on-surface">
-                    Ready to verify your donation
-                  </span>
-                  <p className="font-body text-body-sm text-on-surface-secondary">
-                    Click <strong>Donate &amp; Verify Item</strong> below to
-                    grade warmth and match to the highest-priority shelter, or
-                    click <strong>Try Fake Item (Coffee Cup)</strong> above to
-                    watch the AI guardrail block non-winter items.
-                  </p>
-                </div>
-              )}
-
-              {/* Collapsible Raw Technical JSON (closed by default) */}
-              <div className="flex flex-col gap-xs border-t border-outline pt-md">
-                <button
-                  type="button"
-                  onClick={() => setShowRawJson((v) => !v)}
-                  aria-expanded={showRawJson}
-                  className="inline-flex items-center justify-between w-full text-left font-mono text-mono-sm text-on-surface-secondary hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm py-xs"
-                >
-                  <span>
-                    {showRawJson ? "▼" : "▶"} View Technical JSON (API Output)
-                  </span>
-                  <span className="text-on-surface-muted">
-                    {guardrailRejection
-                      ? `HTTP ${guardrailRejection.httpStatus}`
-                      : createdPledge
-                      ? "HTTP 201 CREATED"
-                      : "PREVIEW"}
-                  </span>
-                </button>
-                {showRawJson && (
-                  <pre className="bg-code-surface text-on-code-surface rounded-md p-lg font-mono text-mono-md overflow-x-auto leading-relaxed max-h-[300px]">
-                    <code>
-                      {JSON.stringify(
-                        guardrailRejection
-                          ? guardrailRejection
-                          : createdPledge
-                          ? {
-                              pledgeId: createdPledge.pledgeId,
-                              status: createdPledge.status,
-                              hostelZone: createdPledge.hostelZone,
-                              itemType: createdPledge.itemType,
-                              quantity: createdPledge.quantity,
-                              warmthGrade: createdPledge.warmthGrade,
-                              thermalScore: createdPledge.thermalScore,
-                              confidence: Number(
-                                Number(createdPledge.confidence || 0).toFixed(2)
-                              ),
-                              confidencePct: `${Math.round(
-                                Number(createdPledge.confidence || 0) * 100
-                              )}%`,
-                              topWinterConfidence:
-                                createdPledge.topWinterConfidence,
-                              boundingBoxCount: boundingBoxes.length,
-                              recommendedShelter:
-                                createdPledge.recommendedShelter,
-                              gradingSource:
-                                createdPledge.gradingSource ||
-                                (createdPledge.s3Key
-                                  ? "amazon-rekognition"
-                                  : "text-heuristic"),
-                              photoHash: createdPledge.photoHash || null,
-                              s3Key: createdPledge.s3Key || null,
-                            }
-                          : {
-                              status: "READY_TO_SUBMIT",
-                              donorName,
-                              hostelZone,
-                              itemCategory,
-                              quantity,
-                              photoAttached: Boolean(selectedFile),
-                            },
-                        null,
-                        2
+                      {/* Animated AI scan beam while submitting */}
+                      {isSubmitting && (
+                        <motion.div
+                          initial={{ top: "0%" }}
+                          animate={{ top: ["0%", "96%", "0%"] }}
+                          transition={{
+                            duration: 1.6,
+                            repeat: Infinity,
+                            ease: "easeInOut",
+                          }}
+                          className="absolute left-0 right-0 h-1 bg-gradient-to-r from-transparent via-[#D94E28] to-transparent shadow-[0_0_12px_rgba(217,78,40,0.8)] pointer-events-none"
+                        />
                       )}
-                    </code>
-                  </pre>
+
+                      {/* Exact SVG Bounding Box Overlay */}
+                      {boundingBoxes.length > 0 && (
+                        <motion.svg
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          transition={{ duration: 0.35 }}
+                          viewBox="0 0 100 100"
+                          preserveAspectRatio="none"
+                          className="absolute inset-0 w-full h-full pointer-events-none"
+                        >
+                          {boundingBoxes.map((box, idx) => (
+                            <rect
+                              key={`${box.label}-${idx}`}
+                              x={box.left * 100}
+                              y={box.top * 100}
+                              width={box.width * 100}
+                              height={box.height * 100}
+                              fill="rgba(5, 150, 105, 0.08)"
+                              stroke="#059669"
+                              strokeWidth="0.9"
+                              rx="1.2"
+                            />
+                          ))}
+                        </motion.svg>
+                      )}
+
+                      {/* Floating Pill Badges at top-left of each bounding box */}
+                      {boundingBoxes.map((box, idx) => (
+                        <motion.div
+                          key={`pill-${box.label}-${idx}`}
+                          initial={{ opacity: 0, scale: 0.92 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          style={{
+                            left: `${Math.min(72, Math.max(2, box.left * 100))}%`,
+                            top: `${Math.min(86, Math.max(2, box.top * 100))}%`,
+                          }}
+                          className="absolute px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-semibold shadow-sm pointer-events-none"
+                        >
+                          {box.label} · {Math.round(box.confidence)}%
+                        </motion.div>
+                      ))}
+                    </div>
+
+                    {isSubmitting && submitPhase && (
+                      <div className="mt-3 inline-flex items-center gap-2 text-xs font-medium text-[#D94E28]">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        {submitPhase}
+                      </div>
+                    )}
+                  </div>
                 )}
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(e) => handleFilePicked(e.target.files?.[0] || null)}
+                  className="hidden"
+                />
+
+                {/* Subtle guardrail sample link */}
+                <div className="mt-2.5 flex justify-center">
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={handleTestInvalidItem}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium text-slate-600 hover:text-[#D94E28] hover:bg-[#FFF2EE] transition-colors disabled:opacity-50"
+                  >
+                    <Coffee className="w-3.5 h-3.5" />
+                    Try with a sample coffee cup (see fake-item rejection)
+                  </button>
+                </div>
               </div>
-            </div>
 
-            <footer className="pt-lg border-t border-outline flex items-center justify-between gap-md">
-              <span className="font-mono text-mono-sm text-on-surface-muted">
-                Saved to WarmHands-Pledges &middot; ap-south-1
-              </span>
+              {/* Quick Item Presets */}
+              <div>
+                <div className="text-xs font-medium text-slate-500 mb-2">
+                  Quick preset
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {ITEM_PRESETS.map((preset) => {
+                    const active = itemCategory === preset.itemCategory;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => {
+                          setItemCategory(preset.itemCategory);
+                          setConditionNotes(preset.notes);
+                        }}
+                        className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
+                          active
+                            ? "bg-slate-900 text-white border-slate-900"
+                            : "bg-white text-slate-700 border-[#EAE7E1] hover:border-slate-300"
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Form Fields */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                    Your Name
+                  </label>
+                  <input
+                    type="text"
+                    value={donorName}
+                    onChange={(e) => setDonorName(e.target.value)}
+                    required
+                    className="w-full rounded-xl border border-[#EAE7E1] bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#D94E28]/25 focus:border-[#D94E28]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                    Campus Drop-Off Point
+                  </label>
+                  <select
+                    value={hostelZone}
+                    onChange={(e) => setHostelZone(e.target.value)}
+                    className="w-full rounded-xl border border-[#EAE7E1] bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#D94E28]/25 focus:border-[#D94E28]"
+                  >
+                    {HOSTEL_POINTS.map((point) => (
+                      <option key={point} value={point}>
+                        {point}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                    Item Type
+                  </label>
+                  <input
+                    type="text"
+                    value={itemCategory}
+                    onChange={(e) => setItemCategory(e.target.value)}
+                    required
+                    className="w-full rounded-xl border border-[#EAE7E1] bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#D94E28]/25 focus:border-[#D94E28]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                    Quantity
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={quantity}
+                    onChange={(e) => setQuantity(Number(e.target.value))}
+                    required
+                    className="w-full rounded-xl border border-[#EAE7E1] bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#D94E28]/25 focus:border-[#D94E28]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                  Condition Notes
+                </label>
+                <input
+                  type="text"
+                  value={conditionNotes}
+                  onChange={(e) => setConditionNotes(e.target.value)}
+                  className="w-full rounded-xl border border-[#EAE7E1] bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#D94E28]/25 focus:border-[#D94E28]"
+                />
+              </div>
+
               <button
-                type="button"
-                disabled={submitting || testingGuardrail}
-                onClick={handleCommitPledge}
-                className="inline-flex items-center justify-center gap-sm px-lg py-sm rounded bg-primary text-on-primary font-label text-label-md hover:opacity-90 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary transition-opacity"
+                type="submit"
+                disabled={isSubmitting}
+                className="w-full inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-[#D94E28] hover:bg-[#B83E1D] disabled:opacity-60 text-white text-sm font-semibold shadow-sm transition-colors"
               >
-                <span>
-                  {submitting ? "Verifying..." : "Donate & Verify Item"}
-                </span>
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    {submitPhase || "Verifying..."}
+                  </>
+                ) : (
+                  <>
+                    <Upload className="w-4 h-4" />
+                    Verify &amp; Donate Item
+                  </>
+                )}
               </button>
-            </footer>
+            </form>
           </div>
-        </section>
 
-        <NextStepFooter
-          nextHref="/race-lab"
-          nextLabel="Next Step: 3. Double-Claim Test →"
-        />
+          {/* RIGHT COLUMN: Friendly Result Card */}
+          <div className="lg:col-span-6">
+            <AnimatePresence mode="wait">
+              {!result ? (
+                <motion.div
+                  key="empty-state"
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  className="rounded-2xl bg-white border border-[#EAE7E1] p-6 sm:p-8 shadow-card"
+                >
+                  <div className="w-11 h-11 rounded-2xl bg-[#FFF2EE] text-[#D94E28] flex items-center justify-center mb-4">
+                    <Sparkles className="w-5 h-5" />
+                  </div>
+                  <h2 className="font-display text-xl font-bold text-slate-900">
+                    Instant AI warmth check
+                  </h2>
+                  <p className="mt-2 text-sm text-slate-600 leading-relaxed">
+                    Every donation is checked automatically before volunteers
+                    drive out to pick it up.
+                  </p>
+
+                  <div className="mt-6 space-y-3.5">
+                    {[
+                      {
+                        title: "Blocks non-winter items",
+                        desc: "Mugs, electronics, or unrelated photos are stopped immediately.",
+                      },
+                      {
+                        title: "Stops duplicate photos",
+                        desc: "Exact photo matches are detected via SHA-256 so nothing gets counted twice.",
+                      },
+                      {
+                        title: "Matches the coldest shelter",
+                        desc: "Routes your coat or blanket to tonight's highest-priority Hyderabad shelter.",
+                      },
+                    ].map((item) => (
+                      <div
+                        key={item.title}
+                        className="flex items-start gap-3 rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] p-3.5"
+                      >
+                        <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                        <div>
+                          <div className="text-sm font-semibold text-slate-900">
+                            {item.title}
+                          </div>
+                          <div className="text-xs text-slate-500 mt-0.5">
+                            {item.desc}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="result-state"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  className="rounded-2xl bg-white border border-[#EAE7E1] p-6 sm:p-8 shadow-card space-y-6"
+                >
+                  {/* Human Result Banner */}
+                  <div
+                    className={`rounded-2xl border p-5 ${
+                      isApproved
+                        ? "bg-emerald-50/70 border-emerald-200"
+                        : "bg-rose-50/80 border-rose-200"
+                    }`}
+                  >
+                    <div className="flex items-start gap-3.5">
+                      <div
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                          isApproved
+                            ? "bg-emerald-600 text-white"
+                            : "bg-rose-600 text-white"
+                        }`}
+                      >
+                        {isApproved ? (
+                          <ShieldCheck className="w-5 h-5" />
+                        ) : (
+                          <ShieldAlert className="w-5 h-5" />
+                        )}
+                      </div>
+                      <div>
+                        <div
+                          className={`text-xs font-semibold uppercase tracking-wider ${
+                            isApproved ? "text-emerald-700" : "text-rose-700"
+                          }`}
+                        >
+                          {isApproved
+                            ? isNoPhoto
+                              ? "Saved for review"
+                              : "Donation verified"
+                            : isDuplicate
+                            ? "Duplicate photo blocked"
+                            : "Item rejected"}
+                        </div>
+                        <p className="mt-1 font-display text-lg font-bold text-slate-900 leading-snug">
+                          {getFriendlyHeadline()}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Clean 3-Step Visual Progress Strip */}
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { label: "Photo Checked", passed: true },
+                      {
+                        label: "AI Verified",
+                        passed: isApproved && !isNoPhoto,
+                        muted: isNoPhoto,
+                      },
+                      { label: "Shelter Matched", passed: isApproved },
+                    ].map((step) => (
+                      <div
+                        key={step.label}
+                        className={`rounded-xl border px-3 py-2.5 flex items-center gap-2 text-xs font-semibold ${
+                          step.passed
+                            ? "bg-emerald-50/60 border-emerald-200 text-emerald-800"
+                            : step.muted
+                            ? "bg-amber-50/60 border-amber-200 text-amber-800"
+                            : "bg-rose-50/60 border-rose-200 text-rose-800"
+                        }`}
+                      >
+                        {step.passed ? (
+                          <Check className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <X className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span className="truncate">{step.label}</span>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Key Summary Details */}
+                  {isApproved && result.pledge && (
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] p-3.5">
+                        <div className="text-xs text-slate-500">Warmth Grade</div>
+                        <div className="mt-0.5 font-display text-lg font-bold text-slate-900">
+                          {result.pledge.warmthGrade}
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          {result.pledge.thermalRating}
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] p-3.5">
+                        <div className="text-xs text-slate-500">
+                          Matched Shelter
+                        </div>
+                        <div className="mt-0.5 font-display text-sm font-bold text-slate-900">
+                          {result.pledge.recommendedShelter}
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          {result.pledge.status === "AUTO_VERIFIED"
+                            ? "Auto-verified by AI"
+                            : "Queued for review"}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Re-test duplicate helper when photo was approved */}
+                  {isApproved && selectedFile && (
+                    <div className="rounded-xl bg-amber-50/70 border border-amber-200 p-3.5 text-xs text-amber-900 flex items-center justify-between gap-3">
+                      <span>
+                        Want to test fraud defense? Click{" "}
+                        <strong>Verify &amp; Donate Item</strong> again with this
+                        exact photo to trigger the SHA-256 duplicate block.
+                      </span>
+                    </div>
+                  )}
+
+                  {isApproved && (
+                    <Link
+                      href="/race-lab"
+                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition-colors"
+                    >
+                      Continue to Volunteer Pickups
+                      <ArrowRight className="w-4 h-4" />
+                    </Link>
+                  )}
+
+                  {/* Collapsible Technical Details Accordion (closed by default) */}
+                  <div className="border-t border-[#EAE7E1] pt-4">
+                    <button
+                      type="button"
+                      onClick={() => setIsTechOpen((v) => !v)}
+                      className="w-full flex items-center justify-between text-xs font-semibold text-slate-600 hover:text-slate-900 py-1"
+                    >
+                      <span>Technical Details (Rekognition tags &amp; API JSON)</span>
+                      <ChevronDown
+                        className={`w-4 h-4 transition-transform ${
+                          isTechOpen ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+
+                    {isTechOpen && (
+                      <div className="mt-3 space-y-3">
+                        {detectedLabels.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {detectedLabels.slice(0, 8).map((lbl) => (
+                              <span
+                                key={lbl.name}
+                                className="font-mono text-[11px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-700"
+                              >
+                                {lbl.name}: {lbl.confidence.toFixed(1)}%
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        <pre className="rounded-xl bg-[#0B1120] text-slate-200 p-4 text-[11px] font-mono overflow-x-auto max-h-64">
+                          {JSON.stringify(result, null, 2)}
+                        </pre>
+                      </div>
+                    )}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        </div>
       </main>
-    </>
+
+      <SiteFooter onReset={handleReset} isResetting={isResetting} />
+    </div>
   );
 }

@@ -2,34 +2,52 @@
 @tailwind components;
 @tailwind utilities;
 
-.material-symbols-outlined {
-  display: inline-block;
-  width: 1em;
-  height: 1em;
-  line-height: 1 !important;
-  box-sizing: content-box;
-  overflow: hidden;
-  white-space: nowrap;
-  direction: ltr;
-  vertical-align: middle;
+@layer base {
+  :root {
+    --font-telugu: "Noto Sans Telugu";
+    --font-devanagari: "Noto Sans Devanagari";
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #FAF9F7;
+    color: #0F172A;
+  }
+}
+
+.hero-atmosphere {
+  background-image: radial-gradient(
+    ellipse 80% 55% at 50% -10%,
+    rgba(217, 78, 40, 0.085),
+    transparent 72%
+  );
 }
 
 .warmhands-light-map .leaflet-tile-pane {
-  filter: grayscale(60%) brightness(105%) contrast(92%);
+  filter: grayscale(65%) brightness(104%) contrast(94%);
 }
 
 .warmhands-hub-tooltip {
   background-color: #0F172A !important;
   color: #FFFFFF !important;
-  border: 1px solid #334155 !important;
-  border-radius: 4px !important;
-  font-family: "JetBrains Mono", monospace !important;
-  font-size: 10px !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-radius: 9999px !important;
+  font-family: var(--font-sans), system-ui, sans-serif !important;
+  font-size: 11px !important;
   font-weight: 600 !important;
-  padding: 2px 6px !important;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2) !important;
+  padding: 3px 9px !important;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.18) !important;
 }
 
 .warmhands-hub-tooltip::before {
   display: none !important;
+}
+
+.leaflet-popup-content-wrapper {
+  border-radius: 14px !important;
+  box-shadow: 0 8px 28px -6px rgba(15, 23, 42, 0.16) !important;
+  border: 1px solid #EAE7E1 !important;
 }

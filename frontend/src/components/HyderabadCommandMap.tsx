@@ -9,16 +9,21 @@ interface HyderabadCommandMapProps {
   shelters: Shelter[];
   hostelHubs: HostelHub[];
   dispatches: DispatchRecord[];
+  selectedShelterId?: string | null;
+  onSelectShelter?: (shelterId: string) => void;
 }
 
 export default function HyderabadCommandMap({
   shelters,
   hostelHubs,
   dispatches,
+  selectedShelterId,
+  onSelectShelter,
 }: HyderabadCommandMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
+  const markersRef = useRef<Map<string, L.CircleMarker>>(new Map());
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -50,6 +55,7 @@ export default function HyderabadCommandMap({
     const group = layerGroupRef.current;
     if (!group) return;
     group.clearLayers();
+    markersRef.current.clear();
 
     const hubMap = new Map<string, HostelHub>();
     hostelHubs.forEach((hub) => {
@@ -68,7 +74,7 @@ export default function HyderabadCommandMap({
           : [0, -10];
 
       L.circleMarker([hub.lat, hub.lng], {
-        radius: 5,
+        radius: 5.5,
         color: "#FFFFFF",
         weight: 2,
         fillColor: "#0F172A",
@@ -81,10 +87,9 @@ export default function HyderabadCommandMap({
           className: "warmhands-hub-tooltip",
         })
         .bindPopup(
-          `<div style="font-family:Inter,sans-serif;font-size:12px;">
+          `<div style="font-family:var(--font-sans),sans-serif;font-size:13px;padding:2px;">
             <strong style="color:#0F172A;">${hub.name}</strong><br/>
-            <span style="color:#475569;">Origin Donation Hub</span><br/>
-            <span style="font-family:JetBrains Mono,monospace;font-size:11px;color:#627188;">${hub.lat.toFixed(4)}, ${hub.lng.toFixed(4)}</span>
+            <span style="color:#475569;font-size:12px;">Campus Donation Hub</span>
           </div>`
         )
         .addTo(group);
@@ -97,59 +102,63 @@ export default function HyderabadCommandMap({
       const color = isFulfilled
         ? "#059669"
         : s.urgencyScore >= 68
-        ? "#DC2626"
+        ? "#E11D48"
         : s.urgencyScore >= 48
         ? "#D97706"
         : "#059669";
 
-      const radius = isFulfilled ? 8 : Math.min(18, 9 + s.remainingNeed * 0.75);
+      const priorityLabel = isFulfilled
+        ? "Covered"
+        : s.urgencyScore >= 68
+        ? "Critical"
+        : s.urgencyScore >= 48
+        ? "High"
+        : "Moderate";
+
+      const radius = isFulfilled ? 8.5 : Math.min(18, 9.5 + s.remainingNeed * 0.75);
 
       if (!isFulfilled && s.urgencyScore >= 68) {
         L.circleMarker([s.lat, s.lng], {
-          radius: radius + 6,
-          color: "#DC2626",
+          radius: radius + 7,
+          color: "#E11D48",
           weight: 1.5,
           opacity: 0.45,
-          fillColor: "#DC2626",
-          fillOpacity: 0.12,
+          fillColor: "#E11D48",
+          fillOpacity: 0.14,
         }).addTo(group);
       }
 
       const marker = L.circleMarker([s.lat, s.lng], {
         radius,
         color: "#FFFFFF",
-        weight: 2,
+        weight: 2.5,
         fillColor: color,
-        fillOpacity: 0.92,
+        fillOpacity: 0.94,
       });
 
-      const bd = s.urgencyBreakdown || {
-        thermalRisk: 0,
-        deficitRatio: 0,
-        vulnerableWeight: 0,
-        proximityBonus: 0,
-      };
-
+      const covered = Math.max(0, s.totalCapacity - s.remainingNeed);
       marker.bindPopup(
-        `<div style="font-family:Inter,sans-serif;font-size:12px;min-width:210px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-            <strong style="color:#0F172A;font-size:13px;">${s.name}</strong>
-            <span style="font-family:JetBrains Mono,monospace;font-size:11px;padding:1px 5px;border-radius:3px;background:${color}18;color:${color};font-weight:600;">${s.urgencyScore}/100</span>
+        `<div style="font-family:var(--font-sans),sans-serif;font-size:13px;min-width:210px;padding:2px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+            <strong style="color:#0F172A;font-size:14px;">${s.name}</strong>
+            <span style="font-size:11px;padding:2px 8px;border-radius:999px;background:${color}18;color:${color};font-weight:600;">${priorityLabel}</span>
           </div>
-          <div style="color:#475569;margin-bottom:6px;">Deficit: <strong>${s.remainingNeed} / ${s.totalCapacity}</strong> • Vulnerable: <strong>${s.vulnerableCount}</strong></div>
-          <div style="font-family:JetBrains Mono,monospace;font-size:10px;color:#475569;background:#F8F9FA;padding:5px;border-radius:4px;border:1px solid #E2E8F0;line-height:1.5;">
-            Thermal (35%): ${bd.thermalRisk}%<br/>
-            Deficit (30%): ${bd.deficitRatio}%<br/>
-            Vulnerable (20%): ${bd.vulnerableWeight}%<br/>
-            Proximity (15%): ${bd.proximityBonus}%<br/>
-            Coords: ${s.lat.toFixed(4)}, ${s.lng.toFixed(4)}
+          <div style="color:#475569;font-size:12px;line-height:1.5;">
+            <strong>${s.remainingNeed}</strong> winter kits still needed (${covered}/${s.totalCapacity} covered)<br/>
+            <strong>${s.vulnerableCount}</strong> residents staying tonight &middot; ${s.distanceKm} km from ${s.nearestHostel}<br/>
+            Priority score: <strong>${s.urgencyScore}/100</strong> at ${s.effectiveTempC}&deg;C
           </div>
         </div>`
       );
+
+      marker.on("click", () => {
+        onSelectShelter?.(s.shelterId);
+      });
+
       marker.addTo(group);
+      markersRef.current.set(s.shelterId, marker);
     });
 
-    // Dashed route polylines for active dispatches
     dispatches.forEach((d) => {
       const hub = d.originHostel ? hubMap.get(d.originHostel) : undefined;
       const dest = d.shelterId ? shelterMap.get(d.shelterId) : undefined;
@@ -161,27 +170,35 @@ export default function HyderabadCommandMap({
           [dest.lat, dest.lng],
         ],
         {
-          color: delivered ? "#059669" : "#D95D39",
+          color: delivered ? "#059669" : "#D94E28",
           weight: 2.5,
-          opacity: 0.8,
+          opacity: 0.85,
           dashArray: "6, 6",
         }
       )
         .bindPopup(
-          `<div style="font-family:Inter,sans-serif;font-size:12px;">
-            <strong>${d.dispatchId}</strong> (${d.status})<br/>
-            <span>${d.route}</span><br/>
-            <span style="font-family:JetBrains Mono,monospace;font-size:11px;">Volunteer: ${d.volunteerName || "Assigned"} • Qty: ${d.quantity ?? 1}</span>
+          `<div style="font-family:var(--font-sans),sans-serif;font-size:12px;">
+            <strong>${d.route}</strong><br/>
+            <span style="color:#475569;">Volunteer: ${d.volunteerName || "Assigned"} &middot; ${d.quantity ?? 1} kits (${d.status})</span>
           </div>`
         )
         .addTo(group);
     });
-  }, [shelters, hostelHubs, dispatches]);
+  }, [shelters, hostelHubs, dispatches, onSelectShelter]);
+
+  useEffect(() => {
+    if (!selectedShelterId || !mapRef.current) return;
+    const marker = markersRef.current.get(selectedShelterId);
+    if (marker) {
+      mapRef.current.panTo(marker.getLatLng(), { animate: true, duration: 0.5 });
+      marker.openPopup();
+    }
+  }, [selectedShelterId]);
 
   return (
     <div
       ref={containerRef}
-      className="warmhands-light-map w-full h-[320px] rounded-md border border-outline overflow-hidden z-10"
+      className="warmhands-light-map w-full h-[420px] lg:h-[480px] rounded-2xl border border-outline overflow-hidden z-10 shadow-card"
       aria-label="Hyderabad winter logistics geospatial map"
     />
   );

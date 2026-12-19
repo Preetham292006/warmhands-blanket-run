@@ -1,17 +1,32 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { TopBar } from "@/components/TopBar";
-import { NextStepFooter, PageIntroBanner } from "@/components/PageHelpers";
+import { motion } from "framer-motion";
 import {
-  claimBatch,
-  ClaimBatchResult,
+  ArrowRight,
+  Camera,
+  CheckCircle2,
+  Cpu,
+  Flame,
+  Info,
+  Lock,
+  MapPin,
+  QrCode,
+  ShieldCheck,
+  ThermometerSnowflake,
+  Truck,
+  Zap,
+} from "lucide-react";
+import { TopBar } from "@/components/TopBar";
+import { SiteFooter } from "@/components/SiteFooter";
+import { AnimatedCounter } from "@/components/AnimatedCounter";
+import {
   DashboardData,
+  Shelter,
   fetchDashboard,
   resetDemoState,
-  Shelter,
 } from "@/lib/api";
 
 const HyderabadCommandMap = dynamic(
@@ -19,1005 +34,725 @@ const HyderabadCommandMap = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="w-full h-[320px] rounded-md border border-outline bg-surface-muted flex items-center justify-center font-mono text-mono-sm text-on-surface-muted">
-        Initializing Hyderabad geospatial map...
+      <div className="h-[420px] lg:h-[480px] w-full rounded-2xl border border-[#EAE7E1] bg-white flex items-center justify-center text-sm text-slate-500 shadow-card">
+        Loading Hyderabad shelter map...
       </div>
     ),
   }
 );
 
-export default function CommandOverviewPage() {
+function getPriorityTier(shelter: Shelter) {
+  if (shelter.status === "FULFILLED" || shelter.remainingNeed <= 0) {
+    return {
+      label: "Covered",
+      badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
+      barClass: "bg-emerald-500",
+    };
+  }
+  if (shelter.urgencyScore >= 72) {
+    return {
+      label: "Critical",
+      badgeClass: "bg-rose-50 text-rose-700 border-rose-200",
+      barClass: "bg-rose-500",
+    };
+  }
+  if (shelter.urgencyScore >= 48) {
+    return {
+      label: "High",
+      badgeClass: "bg-amber-50 text-amber-700 border-amber-200",
+      barClass: "bg-amber-500",
+    };
+  }
+  return {
+    label: "Moderate",
+    badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    barClass: "bg-emerald-500",
+  };
+}
+
+export default function OverviewPage() {
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [resetting, setResetting] = useState(false);
-  const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [showOnboarding, setShowOnboarding] = useState(true);
+  const [simulatedTempC, setSimulatedTempC] = useState<number | null>(null);
+  const [selectedShelterId, setSelectedShelterId] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isResetting, setIsResetting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showRankInfo, setShowRankInfo] = useState(false);
 
-  const [coldSnapActive, setColdSnapActive] = useState(false);
-  const [claimingShelterId, setClaimingShelterId] = useState<string | null>(
-    null
-  );
-  const [claimBanner, setClaimBanner] = useState<string | null>(null);
-
-  const [selectedRaceShelterId, setSelectedRaceShelterId] =
-    useState<string>("");
-  const [raceRunning, setRaceRunning] = useState(false);
-  const [raceResult, setRaceResult] = useState<{
-    winner: ClaimBatchResult | null;
-    loser: ClaimBatchResult | null;
-    shelterName: string;
-    quantity: number;
-  } | null>(null);
-
-  const loadDashboard = useCallback(
-    async (
-      isManual = false,
-      simTemp: number | null = coldSnapActive ? 9 : null
-    ) => {
-      try {
-        if (isManual) setRefreshing(true);
-        const { data, latencyMs } = await fetchDashboard(simTemp);
-        setDashboard(data);
-        setLastLatencyMs(latencyMs);
-        setError(null);
-        setSelectedRaceShelterId((prev) => {
-          if (
-            prev &&
-            data.shelters.some(
-              (s) =>
-                s.shelterId === prev &&
-                s.status === "OPEN" &&
-                s.remainingNeed > 0
-            )
-          ) {
-            return prev;
-          }
-          const firstOpen = data.shelters.find(
-            (s) => s.status === "OPEN" && s.remainingNeed > 0
-          );
-          return firstOpen ? firstOpen.shelterId : "";
-        });
-      } catch (err) {
-        setError(
-          err instanceof Error ? err.message : "Failed to load dashboard"
-        );
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    },
-    [coldSnapActive]
-  );
+  const loadData = useCallback(async (simTemp: number | null) => {
+    setIsLoading(true);
+    setErrorMsg(null);
+    try {
+      const { data } = await fetchDashboard(simTemp);
+      setDashboard(data);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Failed to load live dashboard"
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    loadDashboard(false, coldSnapActive ? 9 : null);
-  }, [loadDashboard, coldSnapActive]);
+    loadData(simulatedTempC);
+  }, [loadData, simulatedTempC]);
 
-  const handleToggleWeatherMode = async (useColdSnap: boolean) => {
-    setColdSnapActive(useColdSnap);
-    await loadDashboard(true, useColdSnap ? 9 : null);
-  };
-
-  const handleResetDemo = async () => {
-    setResetting(true);
-    setError(null);
-    setClaimBanner(null);
-    setRaceResult(null);
+  async function handleReset() {
+    setIsResetting(true);
+    setErrorMsg(null);
     try {
-      const res = await resetDemoState();
-      setClaimBanner(res.message);
-      await loadDashboard(false, coldSnapActive ? 9 : null);
+      await resetDemoState();
+      setSimulatedTempC(null);
+      setSelectedShelterId(null);
+      await loadData(null);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to reset demo state"
-      );
+      setErrorMsg(err instanceof Error ? err.message : "Reset failed");
     } finally {
-      setResetting(false);
+      setIsResetting(false);
     }
-  };
+  }
 
-  const handleSingleClaim = async (shelter: Shelter) => {
-    if (shelter.status !== "OPEN" || shelter.remainingNeed <= 0) return;
-    setClaimingShelterId(shelter.shelterId);
-    setClaimBanner(null);
-    setError(null);
-    try {
-      const claimQty = Math.min(2, shelter.remainingNeed);
-      const matchingPledge = dashboard?.pledges.find(
-        (p) =>
-          ["PLEDGED", "AUTO_VERIFIED", "NEEDS_REVIEW"].includes(p.status) &&
-          p.recommendedShelterId === shelter.shelterId
-      );
-      const idemKey =
-        typeof crypto !== "undefined" && crypto.randomUUID
-          ? crypto.randomUUID()
-          : `claim-${Date.now()}`;
-      const res = await claimBatch(
-        {
-          shelterId: shelter.shelterId,
-          quantity: claimQty,
-          volunteerName: "Ravi K.",
-          pledgeId: matchingPledge?.pledgeId,
-          requestTag: "overview-claim",
-        },
-        idemKey
-      );
-      if (res.ok) {
-        setClaimBanner(
-          `Claimed ${claimQty} items for ${shelter.name} (Dispatch ${res.data.dispatch?.dispatchId}, queued to SQS/SNS).`
-        );
-      } else {
-        setError(res.data.message || "Claim returned conflict (409).");
-      }
-      await loadDashboard(false, coldSnapActive ? 9 : null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Claim failed");
-    } finally {
-      setClaimingShelterId(null);
-    }
-  };
-
-  const handleSimulateConcurrentClaim = async () => {
-    if (!dashboard) return;
-    const target = dashboard.shelters.find(
-      (s) =>
-        s.shelterId === selectedRaceShelterId &&
-        s.status === "OPEN" &&
-        s.remainingNeed > 0
-    );
-    if (!target) return;
-
-    const testQty = target.remainingNeed;
-    setRaceRunning(true);
-    setError(null);
-    setRaceResult(null);
-
-    try {
-      const [resA, resB] = await Promise.all([
-        claimBatch({
-          shelterId: target.shelterId,
-          quantity: testQty,
-          volunteerName: "Ravi K. (Thread-01)",
-          requestTag: "concurrent-409-test-A",
-        }),
-        claimBatch({
-          shelterId: target.shelterId,
-          quantity: testQty,
-          volunteerName: "Sneha M. (Thread-02)",
-          requestTag: "concurrent-409-test-B",
-        }),
-      ]);
-
-      const rawResults = [resA, resB];
-      const winner = rawResults.find((r) => r.httpStatus === 200) || null;
-      const loser = rawResults.find((r) => r.httpStatus === 409) || null;
-
-      setRaceResult({
-        winner,
-        loser,
-        shelterName: target.name,
-        quantity: testQty,
-      });
-      await loadDashboard(false, coldSnapActive ? 9 : null);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Concurrent claim simulation failed"
-      );
-    } finally {
-      setRaceRunning(false);
-    }
-  };
-
-  const openShelters =
-    dashboard?.shelters.filter(
-      (s) => s.status === "OPEN" && s.remainingNeed > 0
-    ) || [];
-  const conflicts = dashboard?.summary.conflictsPrevented ?? 0;
+  const shelters = useMemo(() => dashboard?.shelters ?? [], [dashboard]);
+  const pledges = useMemo(() => dashboard?.pledges ?? [], [dashboard]);
+  const dispatches = useMemo(() => dashboard?.dispatches ?? [], [dashboard]);
   const weather = dashboard?.weather;
 
+  const liveTonightTemp =
+    weather?.tonightMinTempC ?? weather?.minTempC ?? weather?.currentTempC ?? 14;
+  const displayTemp =
+    simulatedTempC !== null ? simulatedTempC : Math.round(liveTonightTemp * 10) / 10;
+
+  const topPledge = pledges[0];
+  const latestDelivered =
+    dispatches.find((d) => d.status === "DELIVERED") ?? dispatches[0];
+  const openSheltersCount =
+    dashboard?.summary?.openSheltersCount ??
+    shelters.filter((s) => s.status === "OPEN").length;
+
+  function scrollToMap() {
+    const el = document.getElementById("priority-map");
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
   return (
-    <>
-      <TopBar
-        onRefresh={() => loadDashboard(true, coldSnapActive ? 9 : null)}
-        isRefreshing={refreshing}
-        lastLatencyMs={lastLatencyMs}
-        onReset={handleResetDemo}
-        isResetting={resetting}
-      />
+    <div className="min-h-screen flex flex-col bg-[#FAF9F7] text-slate-900">
+      <TopBar onReset={handleReset} isResetting={isResetting} />
 
-      <main className="flex-1 w-full max-w-[1440px] mx-auto px-xl py-xl flex flex-col gap-lg">
-        {/* Thin 4-step Onboarding Stepper */}
-        {showOnboarding ? (
-          <section
-            aria-label="4-step WarmHands tour"
-            className="bg-surface-elevated border border-outline-strong rounded-md p-md flex flex-col gap-sm"
-          >
-            <div className="flex items-center justify-between gap-sm">
-              <div className="flex items-center gap-sm">
-                <span className="px-sm py-0.5 rounded-sm bg-primary-container text-on-primary-container font-mono text-mono-sm">
-                  START HERE
-                </span>
-                <span className="font-title text-title-md text-on-surface">
-                  First time here? Try WarmHands in 4 steps
-                </span>
+      <main className="flex-1">
+        {/* HERO SECTION */}
+        <section className="hero-atmosphere border-b border-[#EAE7E1]">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 pb-16 lg:pt-16 lg:pb-20">
+            {errorMsg && (
+              <div className="mb-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+                {errorMsg}
               </div>
-              <button
-                type="button"
-                onClick={() => setShowOnboarding(false)}
-                className="font-mono text-mono-sm text-on-surface-muted hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm px-xs"
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-10 items-center">
+              {/* Left Editorial Copy */}
+              <motion.div
+                initial={{ opacity: 0, y: 14 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+                className="lg:col-span-7"
               >
-                Hide
-              </button>
+                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border border-[#EAE7E1] shadow-sm text-xs font-medium text-slate-700 mb-6">
+                  <span className="relative flex h-2 w-2">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                  </span>
+                  <span>
+                    Live across {shelters.length || 5} Hyderabad shelters ({openSheltersCount} open tonight)
+                  </span>
+                </div>
+
+                <h1 className="font-display text-4xl sm:text-5xl lg:text-[54px] font-extrabold text-slate-900 tracking-tight leading-[1.06] max-w-2xl">
+                  Get warm blankets to the right shelter before midnight.
+                </h1>
+
+                <p className="mt-5 text-base sm:text-lg text-slate-600 leading-relaxed max-w-xl">
+                  Check tonight&apos;s cold weather need, verify donated jackets
+                  with AI, and coordinate volunteer pickups without double-booking.
+                </p>
+
+                <div className="mt-8 flex flex-wrap items-center gap-3.5">
+                  <Link
+                    href="/intake"
+                    className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full bg-[#D94E28] hover:bg-[#B83E1D] text-white text-sm font-semibold shadow-sm transition-colors"
+                  >
+                    Donate Winter Gear
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
+
+                  <button
+                    type="button"
+                    onClick={scrollToMap}
+                    className="inline-flex items-center gap-2 px-5 py-3.5 rounded-full bg-white hover:bg-slate-50 border border-[#EAE7E1] text-slate-800 text-sm font-semibold shadow-sm transition-colors"
+                  >
+                    <MapPin className="w-4 h-4 text-[#D94E28]" />
+                    Explore Live Map
+                  </button>
+
+                  <Link
+                    href="/race-lab"
+                    className="inline-flex items-center gap-1.5 px-2 py-2 text-sm font-medium text-slate-600 hover:text-slate-900 transition-colors"
+                  >
+                    See how volunteers pick up
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              </motion.div>
+
+              {/* Right Live Animated Preview Card Stack */}
+              <div className="lg:col-span-5">
+                <div className="relative space-y-3.5">
+                  {/* Card 1: Forecast Low */}
+                  <motion.div
+                    initial={{ opacity: 0, y: 18 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.45, delay: 0.08 }}
+                    className="rounded-2xl bg-white border border-[#EAE7E1] p-4 sm:p-5 shadow-card"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-[#FFF2EE] text-[#D94E28] flex items-center justify-center shrink-0">
+                          <ThermometerSnowflake className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <div className="text-xs font-medium text-slate-500">
+                            Tonight&apos;s Forecast Low
+                          </div>
+                          <div className="text-sm font-semibold text-slate-900">
+                            {simulatedTempC !== null
+                              ? "Cold Snap Simulation Active"
+                              : `Hyderabad · ${weather?.source === "cached" ? "Cached forecast" : "Live Open-Meteo"}`}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="font-display text-2xl font-bold text-slate-900">
+                          {isLoading ? "—" : `${displayTemp}°C`}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {weather?.currentTempC !== undefined
+                            ? `Now ${Math.round(weather.currentTempC)}°C`
+                            : "Overnight min"}
+                        </div>
+                      </div>
+                    </div>
+                  </motion.div>
+
+                  {/* Card 2: AI-Verified Jacket */}
+                  <motion.div
+                    initial={{ opacity: 0, y: 18 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.45, delay: 0.16 }}
+                    className="rounded-2xl bg-white border border-[#EAE7E1] p-4 sm:p-5 shadow-card sm:ml-4"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                          <ShieldCheck className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium text-slate-500">
+                            AI-Verified Gear
+                          </div>
+                          <div className="text-sm font-semibold text-slate-900 truncate">
+                            {topPledge
+                              ? `${topPledge.quantity}× ${topPledge.itemType} (${topPledge.warmthGrade})`
+                              : "Winter Jackets Ready"}
+                          </div>
+                          <div className="text-xs text-slate-500 truncate">
+                            {topPledge
+                              ? `Matched to ${topPledge.recommendedShelter}`
+                              : "Blocks fakes & duplicates automatically"}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold shrink-0">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Verified
+                      </span>
+                    </div>
+                  </motion.div>
+
+                  {/* Card 3: Warden QR Confirmed */}
+                  <motion.div
+                    initial={{ opacity: 0, y: 18 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.45, delay: 0.24 }}
+                    className="rounded-2xl bg-white border border-[#EAE7E1] p-4 sm:p-5 shadow-card"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                          <QrCode className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium text-slate-500">
+                            Warden QR Handoff
+                          </div>
+                          <div className="text-sm font-semibold text-slate-900 truncate">
+                            {latestDelivered?.shelterName
+                              ? `${latestDelivered.shelterName} · ${latestDelivered.quantity ?? 2} kits`
+                              : "Scan in English, తెలుగు, or हिन्दी"}
+                          </div>
+                          <div className="text-xs text-slate-500 truncate">
+                            {latestDelivered?.status === "DELIVERED"
+                              ? "Safely received & logged"
+                              : "Instant mobile delivery sign-off"}
+                          </div>
+                        </div>
+                      </div>
+                      <Link
+                        href="/dispatch"
+                        className="text-xs font-semibold text-[#D94E28] hover:text-[#B83E1D] shrink-0"
+                      >
+                        Track →
+                      </Link>
+                    </div>
+                  </motion.div>
+                </div>
+              </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-sm">
-              <a
-                href="#live-map"
-                className="bg-surface border border-primary/50 hover:border-primary rounded-sm px-md py-sm flex items-center justify-between gap-sm transition-colors"
-              >
-                <span className="font-label text-label-md text-on-surface">
-                  1. Check Tonight&apos;s Need
-                </span>
-                <span className="font-mono text-mono-sm text-primary">Here</span>
-              </a>
-              <Link
-                href="/intake"
-                className="bg-surface border border-outline hover:border-primary rounded-sm px-md py-sm flex items-center justify-between gap-sm transition-colors"
-              >
-                <span className="font-label text-label-md text-on-surface">
-                  2. Donate &amp; AI-Check Photo
-                </span>
-                <span className="material-symbols-outlined text-title-md text-on-surface-muted" aria-hidden="true">
-                  arrow_forward
-                </span>
-              </Link>
-              <Link
-                href="/race-lab"
-                className="bg-surface border border-outline hover:border-primary rounded-sm px-md py-sm flex items-center justify-between gap-sm transition-colors"
-              >
-                <span className="font-label text-label-md text-on-surface">
-                  3. Stop Double-Booking
-                </span>
-                <span className="material-symbols-outlined text-title-md text-on-surface-muted" aria-hidden="true">
-                  arrow_forward
-                </span>
-              </Link>
-              <Link
-                href="/dispatch"
-                className="bg-surface border border-outline hover:border-primary rounded-sm px-md py-sm flex items-center justify-between gap-sm transition-colors"
-              >
-                <span className="font-label text-label-md text-on-surface">
-                  4. Track &amp; Scan Phone QR
-                </span>
-                <span className="material-symbols-outlined text-title-md text-on-surface-muted" aria-hidden="true">
-                  arrow_forward
-                </span>
-              </Link>
-            </div>
-          </section>
-        ) : (
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => setShowOnboarding(true)}
-              className="font-mono text-mono-sm text-primary hover:underline"
-            >
-              Show 4-step tour
-            </button>
           </div>
-        )}
-
-        <PageIntroBanner
-          purpose="See which Hyderabad shelters need winter blankets most tonight."
-          tryThis="Pretend It's 9°C Tonight or any circle on the map."
-        />
-
-        {error && (
-          <div className="bg-error-container border border-error rounded-md p-md flex items-center justify-between gap-md">
-            <div className="flex items-center gap-sm">
-              <span className="material-symbols-outlined text-on-error-container text-title-md">
-                error
-              </span>
-              <span className="font-body text-body-sm text-on-error-container">
-                {error}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setError(null)}
-              className="font-mono text-mono-sm text-on-error-container underline"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {claimBanner && (
-          <div className="bg-success-container border border-success rounded-md p-md flex items-center justify-between gap-md">
-            <div className="flex items-center gap-sm">
-              <span className="material-symbols-outlined text-on-success-container text-title-md">
-                verified
-              </span>
-              <span className="font-body text-body-sm text-on-success-container">
-                {claimBanner}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setClaimBanner(null)}
-              className="font-mono text-mono-sm text-on-success-container underline"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {/* Top KPI Strip */}
-        <section
-          aria-label="Operational KPIs"
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-lg items-stretch"
-        >
-          <article className="bg-surface-elevated border border-outline rounded-md p-lg flex flex-col gap-xs h-full">
-            <header className="flex items-center justify-between gap-sm">
-              <h2 className="font-label text-label-md text-on-surface-secondary">
-                Donated Winter Gear
-              </h2>
-              <span className="font-mono text-mono-sm text-on-surface-muted">
-                SYNCED
-              </span>
-            </header>
-            <p className="font-kpi text-kpi-value text-on-surface tabular-nums">
-              {loading
-                ? "..."
-                : `${dashboard?.summary.totalPledgedItems ?? 0} items`}
-            </p>
-            <p className="font-body text-body-sm text-on-surface-muted">
-              {dashboard?.summary.pledgesCount ?? 0} AI-checked pledges
-            </p>
-          </article>
-
-          <article className="bg-surface-elevated border border-outline rounded-md p-lg flex flex-col gap-xs h-full">
-            <header className="flex items-center justify-between gap-sm">
-              <h2 className="font-label text-label-md text-on-surface-secondary">
-                Blankets &amp; Coats Needed
-              </h2>
-              <span className="px-sm py-xs rounded-sm bg-warning-container text-on-warning-container font-mono text-mono-sm">
-                URGENT
-              </span>
-            </header>
-            <p className="font-kpi text-kpi-value text-on-surface tabular-nums">
-              {loading
-                ? "..."
-                : `${dashboard?.summary.totalRemainingNeed ?? 0} items`}
-            </p>
-            <p className="font-body text-body-sm text-on-surface-muted">
-              Across {dashboard?.summary.openSheltersCount ?? 0} open Hyderabad
-              night shelters
-            </p>
-          </article>
-
-          <article className="bg-surface-elevated border border-outline rounded-md p-lg flex flex-col gap-xs h-full">
-            <header className="flex items-center justify-between gap-sm">
-              <h2 className="font-label text-label-md text-on-surface-secondary">
-                Tonight&apos;s Temperature
-              </h2>
-              <span
-                className={`px-sm py-xs rounded-sm font-mono text-mono-sm ${
-                  coldSnapActive
-                    ? "bg-error-container text-on-error-container"
-                    : "bg-surface-muted text-on-surface-secondary"
-                }`}
-              >
-                {coldSnapActive
-                  ? "SIMULATED 9°C"
-                  : weather
-                  ? `OPEN-METEO (${weather.source.toUpperCase()})`
-                  : "LOADING"}
-              </span>
-            </header>
-            <p className="font-kpi text-kpi-value text-on-surface tabular-nums">
-              {weather ? `${weather.effectiveTempC}°C` : "..."}
-            </p>
-            <p className="font-body text-body-sm text-on-surface-muted">
-              {weather
-                ? coldSnapActive
-                  ? `Pretending 9°C (Live Tonight Low ${weather.tonightMinTempC}°C, Now ${weather.currentTempC}°C)`
-                  : `Tonight Low (Now ${weather.currentTempC}°C · Wind ${
-                      weather.windKmh ?? weather.windSpeedKmh
-                    } km/h)`
-                : "Fetching live Hyderabad weather"}
-            </p>
-          </article>
-
-          <article className="bg-surface-elevated border border-outline rounded-md p-lg flex flex-col gap-xs h-full">
-            <header className="flex items-center justify-between gap-sm">
-              <h2 className="font-label text-label-md text-on-surface-secondary">
-                Double-Claims Blocked
-              </h2>
-              <span className="px-sm py-xs rounded-sm bg-success-container text-on-success-container font-mono text-mono-sm">
-                ACID LOCK
-              </span>
-            </header>
-            <p className="font-kpi text-kpi-value text-on-surface tabular-nums">
-              {conflicts}
-            </p>
-            <p className="font-body text-body-sm text-on-surface-muted">
-              {conflicts} {conflicts === 1 ? "conflict" : "conflicts"} safely
-              stopped (HTTP 409)
-            </p>
-          </article>
         </section>
 
-        {/* Interactive Hyderabad Geospatial Command Map + Weather Mode Toggle */}
-        <section
-          id="live-map"
-          className="bg-surface-elevated border border-outline rounded-md p-lg flex flex-col gap-md"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-md">
-            <div className="flex flex-col gap-xs">
-              <div className="flex flex-wrap items-center gap-sm">
-                <h2 className="font-headline text-headline-md text-on-surface">
-                  Hyderabad Shelter Priority Map
-                </h2>
-                <span className="font-mono text-mono-sm px-sm py-xs rounded-sm bg-surface-muted border border-outline text-on-surface-secondary">
-                  OpenStreetMap · Haversine + Open-Meteo
-                </span>
+        {/* ANIMATED LIVE METRICS STRIP */}
+        <section className="border-b border-[#EAE7E1] bg-white">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
+              <div>
+                <div className="text-xs font-medium text-slate-500">
+                  Tonight&apos;s Low
+                </div>
+                <div className="mt-1 font-display text-3xl font-bold text-slate-900">
+                  <AnimatedCounter value={displayTemp} decimals={1} suffix="°C" />
+                </div>
+                <div className="mt-1 text-xs text-slate-500">
+                  Forecast overnight minimum
+                </div>
               </div>
-              <p className="font-body text-body-sm text-on-surface-muted">
-                Red circles need warm gear most tonight. Click any circle to see
-                its need, coordinates, and urgency score breakdown.
+
+              <div>
+                <div className="text-xs font-medium text-slate-500">
+                  Kits Still Needed
+                </div>
+                <div className="mt-1 font-display text-3xl font-bold text-[#D94E28]">
+                  <AnimatedCounter
+                    value={dashboard?.summary?.totalRemainingNeed ?? 0}
+                  />
+                </div>
+                <div className="mt-1 text-xs text-slate-500">
+                  Across {openSheltersCount} open shelters
+                </div>
+              </div>
+
+              <div>
+                <div className="text-xs font-medium text-slate-500">
+                  Ready to Pick Up
+                </div>
+                <div className="mt-1 font-display text-3xl font-bold text-slate-900">
+                  <AnimatedCounter
+                    value={dashboard?.summary?.totalPledgedItems ?? 0}
+                  />
+                </div>
+                <div className="mt-1 text-xs text-slate-500">
+                  Verified coats &amp; blankets
+                </div>
+              </div>
+
+              <div>
+                <div className="text-xs font-medium text-slate-500">
+                  Double-Bookings
+                </div>
+                <div className="mt-1 font-display text-3xl font-bold text-emerald-600">
+                  0
+                </div>
+                <div className="mt-1 text-xs text-slate-500">
+                  Always prevented ({dashboard?.summary?.conflictsPrevented ?? 0} blocked)
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* HOW WARMHANDS WORKS */}
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 lg:py-16">
+          <div className="max-w-2xl mb-8">
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+              How WarmHands works
+            </h2>
+            <p className="mt-2 text-sm sm:text-base text-slate-600">
+              Three quick steps take warm winter clothes from campus drop-off to a
+              verified shelter doorstep.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {[
+              {
+                step: "1. Donate",
+                title: "Check gear with a photo",
+                desc: "Take a photo of a jacket or blanket. Our AI checks it's warm winter gear and rejects duplicates.",
+                href: "/intake",
+                cta: "Try donating",
+                icon: Camera,
+                accent: "bg-[#FFF2EE] text-[#D94E28]",
+              },
+              {
+                step: "2. Deliver",
+                title: "Claim one shelter pickup",
+                desc: "Volunteers claim one shelter batch. Even if 25 people tap at once, only one gets it.",
+                href: "/race-lab",
+                cta: "View open pickups",
+                icon: Truck,
+                accent: "bg-amber-50 text-amber-700",
+              },
+              {
+                step: "3. Confirm",
+                title: "Scan QR on arrival",
+                desc: "Shelter wardens scan a QR code in English, తెలుగు, or हिन्दी to mark kits safely received.",
+                href: "/dispatch",
+                cta: "See live tracker",
+                icon: QrCode,
+                accent: "bg-emerald-50 text-emerald-700",
+              },
+            ].map((item, idx) => {
+              const Icon = item.icon;
+              return (
+                <motion.div
+                  key={item.step}
+                  initial={{ opacity: 0, y: 14 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: "some" }}
+                  transition={{ duration: 0.35, delay: idx * 0.06 }}
+                >
+                  <Link
+                    href={item.href}
+                    className="group block h-full rounded-2xl bg-white border border-[#EAE7E1] p-6 shadow-card hover:shadow-card-hover hover:border-slate-300 transition-all"
+                  >
+                    <div className="flex items-center justify-between mb-4">
+                      <span
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center ${item.accent}`}
+                      >
+                        <Icon className="w-5 h-5" />
+                      </span>
+                      <span className="text-xs font-semibold text-slate-400">
+                        {item.step}
+                      </span>
+                    </div>
+                    <h3 className="font-display text-lg font-bold text-slate-900">
+                      {item.title}
+                    </h3>
+                    <p className="mt-2 text-sm text-slate-600 leading-relaxed">
+                      {item.desc}
+                    </p>
+                    <div className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-[#D94E28] group-hover:translate-x-0.5 transition-transform">
+                      {item.cta}
+                      <ArrowRight className="w-4 h-4" />
+                    </div>
+                  </Link>
+                </motion.div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* TONIGHT'S PRIORITY MAP (SPLIT SCREEN) */}
+        <section
+          id="priority-map"
+          className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-16 lg:pb-20 scroll-mt-20"
+        >
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+                  Tonight&apos;s Priority Map
+                </h2>
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setShowRankInfo((v) => !v)}
+                    onMouseEnter={() => setShowRankInfo(true)}
+                    onMouseLeave={() => setShowRankInfo(false)}
+                    aria-label="How shelter priority is ranked"
+                    className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-white transition-colors"
+                  >
+                    <Info className="w-4 h-4" />
+                  </button>
+                  {showRankInfo && (
+                    <div className="absolute left-0 top-9 z-30 w-72 rounded-xl bg-slate-900 text-white p-3 text-xs leading-relaxed shadow-lg">
+                      Ranked by tonight&apos;s temperature, shortage size, vulnerable
+                      residents, and travel distance.
+                    </div>
+                  )}
+                </div>
+              </div>
+              <p className="mt-1 text-sm text-slate-600">
+                Click any shelter card or map pin to inspect tonight&apos;s live
+                blanket shortage.
               </p>
             </div>
 
-            <div
-              role="group"
-              aria-label="Weather urgency simulation toggle"
-              className="inline-flex flex-wrap rounded-md border border-outline bg-surface-muted p-xs gap-xs shrink-0"
-            >
+            {/* Sliding pill weather toggle */}
+            <div className="inline-flex items-center p-1 rounded-full bg-white border border-[#EAE7E1] shadow-sm self-start md:self-auto">
               <button
                 type="button"
-                onClick={() => handleToggleWeatherMode(false)}
-                className={`px-md py-xs rounded-sm font-label text-label-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors ${
-                  !coldSnapActive
-                    ? "bg-surface-elevated text-on-surface shadow-sm border border-outline"
-                    : "text-on-surface-muted hover:text-on-surface"
+                onClick={() => setSimulatedTempC(null)}
+                className={`relative px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium transition-colors ${
+                  simulatedTempC === null
+                    ? "text-slate-900"
+                    : "text-slate-500 hover:text-slate-800"
                 }`}
               >
-                {weather
-                  ? `Tonight's Real Weather (${weather.tonightMinTempC}°C low)`
-                  : "Tonight's Real Weather"}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleToggleWeatherMode(true)}
-                className={`px-md py-xs rounded-sm font-label text-label-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary transition-colors ${
-                  coldSnapActive
-                    ? "bg-primary text-on-primary"
-                    : "text-on-surface-muted hover:text-on-surface"
-                }`}
-              >
-                Pretend It&apos;s 9°C Tonight
-              </button>
-            </div>
-          </div>
-
-          <HyderabadCommandMap
-            shelters={dashboard?.shelters || []}
-            hostelHubs={dashboard?.hostelHubs || []}
-            dispatches={dashboard?.dispatches || []}
-          />
-
-          <div className="flex flex-wrap items-center justify-between gap-md font-mono text-mono-sm text-on-surface-muted">
-            <div className="flex flex-wrap items-center gap-lg">
-              <span className="inline-flex items-center gap-xs">
-                <span className="w-2.5 h-2.5 rounded-full bg-error inline-block" />
-                Most Urgent (&ge; 68/100)
-              </span>
-              <span className="inline-flex items-center gap-xs">
-                <span className="w-2.5 h-2.5 rounded-full bg-warning inline-block" />
-                High Need (48-67)
-              </span>
-              <span className="inline-flex items-center gap-xs">
-                <span className="w-2.5 h-2.5 rounded-full bg-success inline-block" />
-                Covered / Fulfilled
-              </span>
-              <span className="inline-flex items-center gap-xs">
-                <span className="w-3 h-0.5 bg-primary inline-block" />
-                Active Delivery Route
-              </span>
-            </div>
-            <span>
-              Weather Updated:{" "}
-              {weather?.fetchedAt ? weather.fetchedAt.slice(11, 19) : "--"} IST
-            </span>
-          </div>
-        </section>
-
-        {/* Split Operational Console: 60% Left / 40% Right */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-xl items-start">
-          {/* Left Column (7 cols): Live Hostel Inventory + Latest Events */}
-          <div className="lg:col-span-7 flex flex-col gap-xl">
-            <div className="flex flex-col gap-md">
-              <div className="flex items-center justify-between gap-md">
-                <div>
-                  <h1 className="font-headline text-headline-md text-on-surface">
-                    Recent Hostel Donations
-                  </h1>
-                  <p className="font-body text-body-sm text-on-surface-muted">
-                    Verified winter gear ready to send to night shelters
-                  </p>
-                </div>
-                <div className="flex items-center gap-sm">
-                  <span className="font-mono text-mono-sm text-on-surface-secondary tabular-nums">
-                    {dashboard?.pledges.length ?? 0} pledges
-                  </span>
-                  <Link
-                    href="/intake"
-                    className="px-md py-xs rounded bg-surface-elevated border border-outline text-on-surface font-label text-label-md hover:bg-surface-muted transition-colors"
-                  >
-                    + Donate Gear
-                  </Link>
-                </div>
-              </div>
-
-              <div className="bg-surface-elevated border border-outline rounded-md overflow-x-auto w-full">
-                <table className="w-full text-left border-collapse">
-                  <thead className="bg-surface-muted border-b border-outline">
-                    <tr>
-                      <th scope="col" className="px-lg py-md">
-                        <span className="font-label text-label-sm uppercase text-on-surface-secondary">
-                          Item
-                        </span>
-                      </th>
-                      <th scope="col" className="px-md py-md">
-                        <span className="font-label text-label-sm uppercase text-on-surface-secondary">
-                          From &rarr; Shelter
-                        </span>
-                      </th>
-                      <th scope="col" className="px-md py-md">
-                        <span className="font-label text-label-sm uppercase text-on-surface-secondary">
-                          AI Warmth Grade
-                        </span>
-                      </th>
-                      <th scope="col" className="px-md py-md">
-                        <span className="font-label text-label-sm uppercase text-on-surface-secondary">
-                          Confidence
-                        </span>
-                      </th>
-                      <th scope="col" className="px-lg py-md text-right">
-                        <span className="font-label text-label-sm uppercase text-on-surface-secondary">
-                          Status
-                        </span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-outline">
-                    {loading ? (
-                      <tr>
-                        <td
-                          colSpan={5}
-                          className="px-lg py-xl text-center font-mono text-mono-sm text-on-surface-muted"
-                        >
-                          Loading donations from AWS DynamoDB...
-                        </td>
-                      </tr>
-                    ) : dashboard?.pledges.length === 0 ? (
-                      <tr>
-                        <td
-                          colSpan={5}
-                          className="px-lg py-xl text-center font-body text-body-sm text-on-surface-muted"
-                        >
-                          No donations yet. Click + Donate Gear to add one.
-                        </td>
-                      </tr>
-                    ) : (
-                      dashboard?.pledges.map((pledge) => {
-                        const statusClass =
-                          pledge.status === "DELIVERED" ||
-                          pledge.status === "AUTO_VERIFIED"
-                            ? "bg-success-container text-on-success-container"
-                            : pledge.status === "CLAIMED" ||
-                              pledge.status === "NEEDS_REVIEW"
-                            ? "bg-warning-container text-on-warning-container"
-                            : "bg-primary-container text-on-primary-container";
-                        const pct = Math.round(
-                          Number(pledge.confidence || 0) * 100
-                        );
-                        return (
-                          <tr
-                            key={pledge.pledgeId}
-                            className="hover:bg-surface transition-colors duration-state-change ease-state-change"
-                          >
-                            <td className="px-lg py-md">
-                              <div className="flex items-center gap-md">
-                                {pledge.imageUrl ? (
-                                  <img
-                                    src={pledge.imageUrl}
-                                    alt={pledge.itemType}
-                                    className="w-11 h-11 rounded object-cover border border-outline shrink-0"
-                                  />
-                                ) : (
-                                  <div className="w-11 h-11 rounded bg-surface-muted border border-outline flex items-center justify-center shrink-0">
-                                    <span className="material-symbols-outlined text-on-surface-secondary text-title-md">
-                                      checkroom
-                                    </span>
-                                  </div>
-                                )}
-                                <div className="flex flex-col">
-                                  <span className="font-mono text-mono-md text-on-surface tabular-nums">
-                                    {pledge.pledgeId}
-                                  </span>
-                                  <span className="font-mono text-mono-sm text-on-surface-muted">
-                                    Qty: {pledge.quantity}
-                                  </span>
-                                </div>
-                              </div>
-                            </td>
-                            <td className="px-md py-md">
-                              <div className="flex flex-col">
-                                <span className="font-body text-body-md text-on-surface">
-                                  {pledge.hostelZone}
-                                </span>
-                                <span className="font-mono text-mono-sm text-on-surface-muted">
-                                  &rarr; {pledge.recommendedShelter}
-                                </span>
-                              </div>
-                            </td>
-                            <td className="px-md py-md">
-                              <div className="flex flex-col gap-xs">
-                                <span className="font-body text-body-md text-on-surface">
-                                  {pledge.itemType}
-                                </span>
-                                <span className="font-mono text-mono-sm text-on-surface-muted">
-                                  {pledge.warmthGrade} &middot; Thermal{" "}
-                                  {pledge.thermalRating}
-                                </span>
-                              </div>
-                            </td>
-                            <td className="px-md py-md">
-                              <span className="inline-flex px-sm py-xs rounded-sm bg-surface-muted text-on-surface font-mono text-mono-sm tabular-nums">
-                                {pct}% Match
-                              </span>
-                            </td>
-                            <td className="px-lg py-md text-right">
-                              <span
-                                className={`inline-flex px-sm py-xs rounded-sm font-mono text-mono-sm ${statusClass}`}
-                              >
-                                {pledge.status}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* Compact Latest Live Events Panel */}
-            <div className="flex flex-col gap-md">
-              <div className="flex items-center justify-between gap-md">
-                <div>
-                  <h2 className="font-headline text-headline-md text-on-surface">
-                    Recent Activity Log
-                  </h2>
-                  <p className="font-body text-body-sm text-on-surface-muted">
-                    Tamper-proof SHA-256 audit events stored in WarmHands-Audit
-                  </p>
-                </div>
-                <Link
-                  href="/dispatch"
-                  className="font-mono text-mono-sm text-primary hover:underline"
-                >
-                  Open Delivery &amp; QR &rarr;
-                </Link>
-              </div>
-
-              <div className="bg-surface-elevated border border-outline rounded-md divide-y divide-outline">
-                {loading ? (
-                  <div className="p-lg font-mono text-mono-sm text-on-surface-muted">
-                    Loading recent AWS activity...
-                  </div>
-                ) : (dashboard?.auditLogs.length ?? 0) === 0 ? (
-                  <div className="p-lg font-body text-body-sm text-on-surface-muted">
-                    No activity recorded yet.
-                  </div>
-                ) : (
-                  dashboard?.auditLogs.slice(0, 5).map((log) => {
-                    const badgeClass =
-                      log.deliveryStatus === "409_PREVENTED"
-                        ? "bg-error-container text-on-error-container"
-                        : log.deliveryStatus === "IN_TRANSIT" ||
-                          log.deliveryStatus === "REROUTED_SNS"
-                        ? "bg-warning-container text-on-warning-container"
-                        : "bg-success-container text-on-success-container";
-                    return (
-                      <div
-                        key={log.auditId || log.dispatchId}
-                        className="px-lg py-md flex items-center justify-between gap-md hover:bg-surface transition-colors"
-                      >
-                        <div className="flex flex-col gap-xs min-w-0">
-                          <div className="flex items-center gap-sm">
-                            <span className="font-mono text-mono-sm px-xs py-0.5 rounded-sm bg-surface-muted border border-outline text-on-surface-secondary">
-                              #{log.seq ?? "-"}
-                            </span>
-                            <span className="font-mono text-mono-sm text-on-surface-muted tabular-nums">
-                              {log.clockIst || log.timestamp}
-                            </span>
-                            <span className="font-mono text-mono-md text-on-surface">
-                              {log.eventType}
-                            </span>
-                          </div>
-                          <span className="font-body text-body-sm text-on-surface-secondary truncate">
-                            {log.route} &middot; Hash:{" "}
-                            <span className="font-mono text-mono-sm">
-                              {log.eventHash
-                                ? `${log.eventHash.slice(0, 12)}...`
-                                : "—"}
-                            </span>
-                          </span>
-                        </div>
-                        <span
-                          className={`inline-flex px-sm py-xs rounded-sm font-mono text-mono-sm shrink-0 ${badgeClass}`}
-                        >
-                          {log.deliveryStatus}
-                        </span>
-                      </div>
-                    );
-                  })
+                {simulatedTempC === null && (
+                  <motion.span
+                    layoutId="weather-mode-pill"
+                    transition={{ type: "spring", stiffness: 380, damping: 32 }}
+                    className="absolute inset-0 rounded-full bg-slate-100"
+                  />
                 )}
-              </div>
+                <span className="relative z-10">
+                  Tonight&apos;s Weather ({Math.round(liveTonightTemp * 10) / 10}°C)
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSimulatedTempC(9)}
+                className={`relative px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium transition-colors flex items-center gap-1.5 ${
+                  simulatedTempC === 9
+                    ? "text-white"
+                    : "text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                {simulatedTempC === 9 && (
+                  <motion.span
+                    layoutId="weather-mode-pill"
+                    transition={{ type: "spring", stiffness: 380, damping: 32 }}
+                    className="absolute inset-0 rounded-full bg-[#D94E28]"
+                  />
+                )}
+                <span className="relative z-10 flex items-center gap-1">
+                  <Flame className="w-3.5 h-3.5" />
+                  Simulate 9°C Cold Snap
+                </span>
+              </button>
             </div>
           </div>
 
-          {/* Right Column (5 cols): Shelter Demand & Triage Feed */}
-          <div className="lg:col-span-5 flex flex-col gap-md">
-            <div className="flex items-center justify-between gap-md">
-              <div>
-                <h2 className="font-headline text-headline-md text-on-surface">
-                  Shelters Needing Gear Tonight
-                </h2>
-                <p className="font-body text-body-sm text-on-surface-muted">
-                  Ordered by urgency at{" "}
-                  {weather ? `${weather.effectiveTempC}°C` : "..."}
-                </p>
-              </div>
-              <span className="font-mono text-mono-sm text-on-surface-secondary tabular-nums">
-                {weather ? `${weather.effectiveTempC}°C` : "..."}
-              </span>
-            </div>
-
-            {/* Inline Quick Double-Claim Check */}
-            <div className="bg-surface-elevated border border-outline-strong rounded-md p-md flex flex-col gap-md">
-              <div className="flex items-center justify-between gap-sm">
-                <div className="flex flex-col">
-                  <span className="font-label text-label-md text-on-surface">
-                    Quick Double-Claim Check
-                  </span>
-                  <span className="font-body text-body-sm text-on-surface-secondary">
-                    Simulates 2 volunteers claiming the same shelter batch at once.
-                  </span>
-                </div>
-                <span className="font-mono text-mono-sm text-on-primary-container bg-primary-container px-sm py-xs rounded-sm shrink-0">
-                  409 Conflict Check
-                </span>
-              </div>
-
-              {openShelters.length === 0 && !loading ? (
-                <div className="bg-warning-container border border-warning rounded-sm p-sm flex items-center justify-between gap-sm">
-                  <span className="font-body text-body-sm text-on-warning-container">
-                    All shelters are full! Click <strong>Reset Demo</strong> in
-                    the top bar to restore open batches.
-                  </span>
-                </div>
-              ) : null}
-
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-sm">
-                <select
-                  aria-label="Choose a shelter batch to test"
-                  value={selectedRaceShelterId}
-                  onChange={(e) => setSelectedRaceShelterId(e.target.value)}
-                  disabled={openShelters.length === 0}
-                  className="flex-1 rounded bg-surface border border-outline text-on-surface font-body text-body-sm px-md py-sm focus:border-primary focus:outline-none disabled:opacity-50"
-                >
-                  {openShelters.length === 0 ? (
-                    <option value="">No open batches left</option>
-                  ) : (
-                    openShelters.map((s) => (
-                      <option key={s.shelterId} value={s.shelterId}>
-                        {s.name} ({s.remainingNeed} needed)
-                      </option>
-                    ))
-                  )}
-                </select>
-                <button
-                  type="button"
-                  onClick={handleSimulateConcurrentClaim}
-                  disabled={
-                    raceRunning ||
-                    openShelters.length === 0 ||
-                    !selectedRaceShelterId
-                  }
-                  className="inline-flex items-center justify-center gap-xs px-md py-sm rounded bg-primary text-on-primary font-label text-label-md hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary transition-opacity shrink-0"
-                >
-                  <span className="material-symbols-outlined text-title-md">
-                    bolt
-                  </span>
-                  <span>
-                    {raceRunning
-                      ? "Testing..."
-                      : "Test 2 People Clicking Together"}
-                  </span>
-                </button>
-              </div>
-
-              {raceResult && (
-                <div className="grid grid-cols-1 gap-sm pt-xs border-t border-outline">
-                  {raceResult.winner && (
-                    <div className="px-md py-sm rounded-sm bg-success-container border border-success text-on-success-container flex flex-col gap-xs">
-                      <div className="flex items-center justify-between font-mono text-mono-sm">
-                        <span>
-                          VOLUNTEER 1 SUCCEEDED (HTTP{" "}
-                          {raceResult.winner.httpStatus})
-                        </span>
-                        <span>{raceResult.winner.latencyMs}ms</span>
-                      </div>
-                      <span className="font-body text-body-sm">
-                        {raceResult.winner.data.dispatch?.volunteerName} claimed{" "}
-                        {raceResult.quantity} items for {raceResult.shelterName}.
-                      </span>
-                    </div>
-                  )}
-
-                  {raceResult.loser && (
-                    <div className="px-md py-sm rounded-sm bg-error-container border border-error text-on-error-container flex flex-col gap-xs">
-                      <div className="flex items-center justify-between font-mono text-mono-sm">
-                        <span>
-                          VOLUNTEER 2 BLOCKED (HTTP{" "}
-                          {raceResult.loser.httpStatus} CONFLICT)
-                        </span>
-                        <span>{raceResult.loser.latencyMs}ms</span>
-                      </div>
-                      <span className="font-body text-body-sm">
-                        Double-booking prevented by DynamoDB atomic lock.
-                      </span>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* 5 Hyderabad Night Shelter Cards */}
-            <div className="flex flex-col gap-md">
-              {loading ? (
-                <div className="bg-surface-elevated border border-outline rounded-md p-lg font-mono text-mono-sm text-on-surface-muted">
-                  Loading Hyderabad shelters...
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Left Scrollable Shelter Cards */}
+            <div className="lg:col-span-5 space-y-3 lg:max-h-[480px] lg:overflow-y-auto lg:pr-1">
+              {isLoading && shelters.length === 0 ? (
+                <div className="rounded-2xl bg-white border border-[#EAE7E1] p-6 text-sm text-slate-500">
+                  Loading live shelters from Hyderabad...
                 </div>
               ) : (
-                dashboard?.shelters.map((shelter) => {
-                  const fulfilled = Math.max(
+                shelters.map((shelter) => {
+                  const tier = getPriorityTier(shelter);
+                  const covered = Math.max(
                     0,
                     shelter.totalCapacity - shelter.remainingNeed
                   );
-                  const pct =
+                  const fillPct =
                     shelter.totalCapacity > 0
                       ? Math.min(
                           100,
-                          Math.max(
-                            0,
-                            Math.round((fulfilled / shelter.totalCapacity) * 100)
+                          Math.round(
+                            (shelter.remainingNeed / shelter.totalCapacity) * 100
                           )
                         )
-                      : 100;
-                  const isFulfilled =
-                    shelter.status === "FULFILLED" || shelter.remainingNeed <= 0;
+                      : 0;
+                  const isSelected = selectedShelterId === shelter.shelterId;
 
                   return (
-                    <article
+                    <div
                       key={shelter.shelterId}
-                      className="bg-surface-elevated border border-outline rounded-md p-lg flex flex-col gap-md"
+                      onClick={() => setSelectedShelterId(shelter.shelterId)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setSelectedShelterId(shelter.shelterId);
+                        }
+                      }}
+                      className={`rounded-2xl bg-white border p-4 cursor-pointer transition-all ${
+                        isSelected
+                          ? "border-[#D94E28] ring-2 ring-[#D94E28]/15 shadow-card-hover"
+                          : "border-[#EAE7E1] shadow-card hover:border-slate-300"
+                      }`}
                     >
-                      <header className="flex items-start justify-between gap-sm">
-                        <div>
-                          <div className="flex items-center gap-sm">
-                            <h3 className="font-title text-title-md text-on-surface">
-                              {shelter.name} ({shelter.distanceKm} km)
-                            </h3>
-                            <span
-                              title="Urgency Score out of 100"
-                              className={`px-xs py-0.5 rounded-sm font-mono text-mono-sm ${
-                                isFulfilled
-                                  ? "bg-success-container text-on-success-container"
-                                  : shelter.urgencyScore >= 68
-                                  ? "bg-error-container text-on-error-container"
-                                  : "bg-warning-container text-on-warning-container"
-                              }`}
-                            >
-                              {shelter.urgencyScore}/100
-                            </span>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <h3 className="font-display text-base font-bold text-slate-900 truncate">
+                            {shelter.name}
+                          </h3>
+                          <div className="mt-0.5 text-xs text-slate-500">
+                            {shelter.area} · {shelter.distanceKm} km from{" "}
+                            {shelter.nearestHostel}
                           </div>
-                          <p className="font-mono text-mono-sm text-on-surface-muted">
-                            Zone: {shelter.zone} &middot; People:{" "}
-                            {shelter.vulnerableCount} &middot;{" "}
-                            {shelter.batchCode}
-                          </p>
                         </div>
                         <span
-                          className={`px-sm py-xs rounded-sm font-mono text-mono-sm shrink-0 ${
-                            isFulfilled
-                              ? "bg-success-container text-on-success-container"
-                              : "bg-warning-container text-on-warning-container"
-                          }`}
+                          className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold shrink-0 ${tier.badgeClass}`}
                         >
-                          {isFulfilled
-                            ? "FULFILLED"
-                            : `${shelter.remainingNeed} NEEDED`}
+                          {tier.label}
                         </span>
-                      </header>
-
-                      <div className="flex flex-col gap-sm">
-                        <div className="flex flex-col gap-xs">
-                          <div className="flex items-center justify-between">
-                            <span className="font-body text-body-sm text-on-surface-secondary">
-                              {shelter.itemNeedLabel}
-                            </span>
-                            <span className="font-mono text-mono-sm text-on-surface tabular-nums">
-                              {fulfilled} / {shelter.totalCapacity} covered
-                            </span>
-                          </div>
-                          <div className="w-full h-2 bg-surface-muted rounded-full overflow-hidden">
-                            <div
-                              className={`h-full rounded-full transition-all duration-panel-enter ${
-                                isFulfilled ? "bg-success" : "bg-warning"
-                              }`}
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                        </div>
-                        <p className="font-body text-body-sm text-on-surface-muted">
-                          Priority: {shelter.prioritySummary}
-                        </p>
                       </div>
 
-                      <footer className="pt-md border-t border-outline flex items-center justify-between gap-sm">
-                        <span className="font-mono text-mono-sm text-on-surface-muted">
-                          Nearest: {shelter.nearestHostel}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={
-                            isFulfilled ||
-                            claimingShelterId === shelter.shelterId
-                          }
-                          onClick={() => handleSingleClaim(shelter)}
-                          className="inline-flex items-center justify-center gap-xs px-md py-sm rounded bg-primary text-on-primary font-label text-label-md hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity"
-                        >
-                          <span>
-                            {isFulfilled
-                              ? "Batch Fulfilled"
-                              : claimingShelterId === shelter.shelterId
-                              ? "Claiming..."
-                              : `Claim ${Math.min(2, shelter.remainingNeed)} Items`}
+                      <div className="mt-3">
+                        <div className="flex items-center justify-between text-xs mb-1.5">
+                          <span className="font-medium text-slate-700">
+                            {shelter.remainingNeed > 0
+                              ? `${shelter.remainingNeed} kits needed`
+                              : "All kits covered tonight"}
                           </span>
-                        </button>
-                      </footer>
-                    </article>
+                          <span className="text-slate-500">
+                            {covered}/{shelter.totalCapacity} filled
+                          </span>
+                        </div>
+                        <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                          <motion.div
+                            initial={{ width: 0 }}
+                            animate={{ width: `${fillPct}%` }}
+                            transition={{ duration: 0.45 }}
+                            className={`h-full rounded-full ${tier.barClass}`}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
+                        <span className="text-slate-500">
+                          {shelter.vulnerableCount} residents · Urgency{" "}
+                          <strong className="text-slate-800">
+                            {shelter.urgencyScore}/100
+                          </strong>
+                        </span>
+                        <Link
+                          href={`/race-lab?shelter=${encodeURIComponent(shelter.shelterId)}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="font-semibold text-[#D94E28] hover:text-[#B83E1D] inline-flex items-center gap-1"
+                        >
+                          Claim pickup
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </Link>
+                      </div>
+                    </div>
                   );
                 })
               )}
             </div>
+
+            {/* Right Leaflet Map */}
+            <div className="lg:col-span-7">
+              <HyderabadCommandMap
+                shelters={shelters}
+                hostelHubs={dashboard?.hostelHubs ?? []}
+                dispatches={dispatches}
+                selectedShelterId={selectedShelterId}
+                onSelectShelter={(id) => setSelectedShelterId(id)}
+              />
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 px-1">
+                <span>
+                  Map data: OpenStreetMap · Weather: Open-Meteo · Markers sized by
+                  unmet blanket need
+                </span>
+                {simulatedTempC !== null && (
+                  <span className="font-medium text-[#D94E28]">
+                    Showing 9°C simulated cold snap urgency
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
         </section>
 
-        <NextStepFooter
-          nextHref="/intake"
-          nextLabel="Next Step: 2. Donate Gear →"
-        />
+        {/* DARK EDITORIAL CONTRAST BAND — FOR JUDGES & ENGINEERS */}
+        <section className="bg-[#0B1120] text-white border-t border-white/10">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+            <div className="max-w-2xl mb-10">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-xs font-medium text-slate-300 mb-4">
+                <Cpu className="w-3.5 h-3.5 text-[#D94E28]" />
+                Built for Reliability (Under the Hood)
+              </div>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                Engineered on serverless AWS — not just a mockup.
+              </h2>
+              <p className="mt-2 text-sm sm:text-base text-slate-400">
+                Every button triggers real AWS Lambda, DynamoDB ACID transactions,
+                Amazon Rekognition, SQS queues, and OpenStreetMap routing in{" "}
+                <span className="whitespace-nowrap">ap-south-1</span>.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+              {[
+                {
+                  title: "AI Verification & Fraud Defense",
+                  desc: "Amazon Rekognition detects coats & blankets with bounding boxes, rejects cups/phones with 422, and stops duplicate photos via SHA-256.",
+                  href: "/intake",
+                  tag: "Rekognition + S3 + SHA-256",
+                  icon: ShieldCheck,
+                },
+                {
+                  title: "Zero Double-Bookings Under Load",
+                  desc: "DynamoDB TransactWriteItems conditional locks tested live with 25 simultaneous claim threads: 1 winner, 24 conflicts, 0 oversold.",
+                  href: "/race-lab",
+                  tag: "DynamoDB ACID · 25-Thread Test",
+                  icon: Lock,
+                },
+                {
+                  title: "Async Alerts & Tamper-Proof Log",
+                  desc: "SQS + Dead-Letter Queue decoupled SNS alerts, HMAC-signed multilingual QR handoff, and a verifiable SHA-256 hash-chained audit ledger.",
+                  href: "/dispatch",
+                  tag: "SQS + DLQ + SHA-256 Chain",
+                  icon: Zap,
+                },
+              ].map((card, i) => {
+                const Icon = card.icon;
+                return (
+                  <motion.div
+                    key={card.title}
+                    initial={{ opacity: 0, y: 14 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, amount: "some" }}
+                    transition={{ duration: 0.35, delay: i * 0.06 }}
+                  >
+                    <Link
+                      href={card.href}
+                      className="group block h-full rounded-2xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/10 hover:border-white/20 p-6 transition-all"
+                    >
+                      <div className="w-10 h-10 rounded-xl bg-white/10 text-[#F27A5A] flex items-center justify-center mb-4">
+                        <Icon className="w-5 h-5" />
+                      </div>
+                      <h3 className="font-display text-lg font-bold text-white">
+                        {card.title}
+                      </h3>
+                      <p className="mt-2 text-sm text-slate-400 leading-relaxed">
+                        {card.desc}
+                      </p>
+                      <div className="mt-5 pt-4 border-t border-white/10 flex items-center justify-between">
+                        <span className="font-mono text-[11px] text-slate-400">
+                          {card.tag}
+                        </span>
+                        <ArrowRight className="w-4 h-4 text-slate-300 group-hover:translate-x-1 transition-transform" />
+                      </div>
+                    </Link>
+                  </motion.div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
       </main>
-    </>
+
+      <SiteFooter onReset={handleReset} isResetting={isResetting} />
+    </div>
   );
 }

@@ -3,125 +3,111 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { AnimatePresence, motion } from "framer-motion";
+import { ArrowRight, RotateCcw, ShieldCheck, X } from "lucide-react";
 
 interface TopBarProps {
-  onRefresh?: () => void;
-  isRefreshing?: boolean;
-  lastLatencyMs?: number | null;
   onReset?: () => void;
   isResetting?: boolean;
 }
 
 const NAV_ITEMS = [
-  { href: "/", label: "1. Live Map" },
-  { href: "/intake", label: "2. Donate Gear" },
-  { href: "/race-lab", label: "3. Double-Claim Test" },
-  { href: "/dispatch", label: "4. Delivery & QR" },
+  { href: "/", label: "Overview" },
+  { href: "/intake", label: "Donate" },
+  { href: "/race-lab", label: "Volunteer" },
+  { href: "/dispatch", label: "Track" },
 ];
 
-const GUIDE_STEPS = [
+const HOW_IT_WORKS = [
   {
-    step: "Step 1",
-    title: "1. Live Map",
+    step: "1",
+    title: "Check tonight's cold need",
     href: "/",
     summary:
-      "See which Hyderabad night shelters need winter blankets most tonight and test a 9°C cold snap.",
+      "See which Hyderabad night shelters need blankets and coats most based on tonight's overnight forecast.",
   },
   {
-    step: "Step 2",
-    title: "2. Donate Gear",
+    step: "2",
+    title: "Donate & AI-verify gear",
     href: "/intake",
     summary:
-      "Upload a jacket or blanket photo — AI checks it, draws bounding boxes, and blocks fakes or duplicate photos.",
+      "Snap a photo of a jacket or blanket. Our AI verifies warmth and blocks non-winter items or duplicate photos.",
   },
   {
-    step: "Step 3",
-    title: "3. Double-Claim Test",
+    step: "3",
+    title: "Claim without double-booking",
     href: "/race-lab",
     summary:
-      "Click once to simulate 25 volunteers claiming the same batch at once — only 1 wins and 24 are safely blocked.",
+      "Even if 25 volunteers tap Claim at the exact same instant, only one wins and zero items are oversold.",
   },
   {
-    step: "Step 4",
-    title: "4. Delivery & QR",
+    step: "4",
+    title: "Track & scan warden QR",
     href: "/dispatch",
     summary:
-      "Reroute a live delivery during an emergency surge, verify zero log tampering, and scan the QR code with your phone.",
+      "Redirect deliveries during sudden shelter surges and confirm drop-off in English, Telugu, or Hindi.",
   },
 ];
 
-export function TopBar({
-  onRefresh,
-  isRefreshing = false,
-  lastLatencyMs,
-  onReset,
-  isResetting = false,
-}: TopBarProps) {
+export function TopBar({ onReset, isResetting = false }: TopBarProps) {
   const pathname = usePathname();
-  const [guideOpen, setGuideOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   useEffect(() => {
-    if (!guideOpen) return;
+    if (!drawerOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setGuideOpen(false);
+      if (e.key === "Escape") setDrawerOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [guideOpen]);
+  }, [drawerOpen]);
 
   return (
     <>
-      <header className="bg-surface-elevated border-b border-outline sticky top-0 z-30">
-        <div className="px-md md:px-xl h-topbar flex items-center justify-between gap-sm">
-          {/* Left: Brand + Region */}
-          <div className="flex items-center gap-sm md:gap-md shrink-0">
-            <Link
-              href="/"
-              className="flex items-center gap-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm"
+      <header className="sticky top-0 z-40 bg-surface/85 backdrop-blur-md border-b border-outline">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+          {/* Left: Brand Mark */}
+          <Link
+            href="/"
+            className="flex items-center gap-2.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg"
+          >
+            <svg
+              width="30"
+              height="30"
+              viewBox="0 0 32 32"
+              fill="none"
+              aria-hidden="true"
+              className="shrink-0"
             >
-              <svg
-                width="24"
-                height="24"
-                viewBox="0 0 24 24"
-                fill="none"
-                aria-hidden="true"
-              >
-                <rect x="2" y="2" width="20" height="20" rx="4" fill="#0F172A" />
-                <path
-                  d="M7 13.5L12 8.5L17 13.5"
-                  stroke="#D95D39"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d="M9 16.5H15"
-                  stroke="#FFFFFF"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                />
-              </svg>
-              <span className="font-title text-title-md text-on-surface">
+              <rect width="32" height="32" rx="9" fill="#0F172A" />
+              <path
+                d="M16 7.5L23.5 11.2V16.8C23.5 21.1 20.3 24.4 16 25.5C11.7 24.4 8.5 21.1 8.5 16.8V11.2L16 7.5Z"
+                stroke="#D94E28"
+                strokeWidth="2"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M12.5 16.5L16 13L19.5 16.5"
+                stroke="#FFFFFF"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <div className="flex items-baseline gap-2">
+              <span className="font-display font-bold text-[17px] tracking-tight text-on-surface whitespace-nowrap">
                 WarmHands
               </span>
-            </Link>
-            <span className="hidden sm:inline-block h-4 w-px bg-outline" aria-hidden="true" />
-            <div className="hidden sm:inline-flex items-center gap-xs px-sm py-xs rounded-sm bg-surface-muted border border-outline">
-              <span
-                role="status"
-                aria-label="ap-south-1 live"
-                className="inline-flex h-2 w-2 rounded-full bg-success animate-pulse"
-              />
-              <span className="font-mono text-mono-sm text-on-surface tabular-nums">
-                ap-south-1 (Mumbai)
+              <span className="hidden xl:inline text-xs font-medium text-on-surface-muted whitespace-nowrap">
+                Hyderabad
               </span>
             </div>
-          </div>
+          </Link>
 
-          {/* Desktop Nav Tabs */}
+          {/* Center: Clean Minimal Links with layoutId Active Pill */}
           <nav
-            aria-label="Console views"
-            className="hidden md:flex items-center gap-lg h-full"
+            aria-label="Primary navigation"
+            className="hidden md:flex items-center gap-1 bg-surface-muted/80 border border-outline rounded-full p-1"
           >
             {NAV_ITEMS.map((item) => {
               const active = pathname === item.href;
@@ -130,92 +116,77 @@ export function TopBar({
                   key={item.href}
                   href={item.href}
                   aria-current={active ? "page" : undefined}
-                  className={`h-full inline-flex items-center border-b-2 font-label text-label-md whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors duration-state-change ease-state-change ${
+                  className={`relative px-4 py-1.5 rounded-full text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                     active
-                      ? "border-primary text-on-surface"
-                      : "border-transparent text-on-surface-muted hover:text-on-surface"
+                      ? "text-on-surface"
+                      : "text-on-surface-secondary hover:text-on-surface"
                   }`}
                 >
-                  <span>{item.label}</span>
+                  {active && (
+                    <motion.span
+                      layoutId="nav-active-pill"
+                      transition={{
+                        type: "spring",
+                        stiffness: 420,
+                        damping: 32,
+                      }}
+                      className="absolute inset-0 rounded-full bg-surface-elevated shadow-sm border border-outline"
+                    />
+                  )}
+                  <span className="relative z-10">{item.label}</span>
                 </Link>
               );
             })}
           </nav>
 
-          {/* Right Actions */}
-          <div className="flex items-center gap-xs sm:gap-sm shrink-0">
-            {typeof lastLatencyMs === "number" && (
-              <span
-                title="Latest live API response time"
-                className="hidden lg:inline font-mono text-mono-sm text-on-surface-muted tabular-nums"
-              >
-                {lastLatencyMs}ms
-              </span>
-            )}
+          {/* Right: Live Pill + Reset + Primary Donate CTA */}
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <button
               type="button"
-              onClick={() => setGuideOpen(true)}
-              aria-label="Open WarmHands 4-step guide"
-              title="How to try WarmHands (no sign-up needed)"
-              className="inline-flex items-center justify-center gap-xs px-sm sm:px-md py-xs sm:py-sm rounded bg-surface-muted border border-outline text-on-surface font-label text-label-md hover:bg-outline/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
+              onClick={() => setDrawerOpen(true)}
+              title="See how WarmHands works"
+              aria-label="Open how it works guide"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-elevated border border-outline text-xs font-medium text-on-surface-secondary hover:text-on-surface hover:border-outline-strong transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary whitespace-nowrap"
             >
-              <span
-                className="material-symbols-outlined text-title-md"
-                aria-hidden="true"
-              >
-                help
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-success opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-success" />
               </span>
-              <span>Guide</span>
+              <span>Live</span>
             </button>
+
             {onReset && (
               <button
                 type="button"
                 onClick={onReset}
-                disabled={isResetting || isRefreshing}
-                aria-label="Restore all 5 shelters to clean demo data"
-                title="Restore all 5 shelters to clean demo data"
-                className="inline-flex items-center justify-center gap-xs px-sm sm:px-md py-xs sm:py-sm rounded bg-surface-elevated border border-outline text-on-surface font-label text-label-md hover:bg-surface-muted disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
+                disabled={isResetting}
+                title="Restore clean demo shelters"
+                aria-label="Restore clean demo shelters"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-elevated border border-outline text-xs font-medium text-on-surface-secondary hover:text-on-surface hover:border-outline-strong disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary whitespace-nowrap"
               >
-                <span
-                  className={`material-symbols-outlined text-title-md ${
-                    isResetting ? "animate-spin" : ""
-                  }`}
+                <RotateCcw
+                  className={`w-3.5 h-3.5 ${isResetting ? "animate-spin" : ""}`}
                   aria-hidden="true"
-                >
-                  restart_alt
-                </span>
+                />
                 <span className="hidden sm:inline">
-                  {isResetting ? "Resetting..." : "Reset Demo"}
+                  {isResetting ? "Resetting..." : "Reset"}
                 </span>
               </button>
             )}
-            {onRefresh && (
-              <button
-                type="button"
-                onClick={onRefresh}
-                disabled={isRefreshing || isResetting}
-                aria-label="Reload latest live data from AWS"
-                title="Reload latest live data from AWS"
-                className="inline-flex items-center justify-center gap-xs px-sm sm:px-md py-xs sm:py-sm rounded bg-primary text-on-primary font-label text-label-md hover:opacity-90 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary transition-opacity"
-              >
-                <span
-                  className={`material-symbols-outlined text-title-md ${
-                    isRefreshing ? "animate-spin" : ""
-                  }`}
-                  aria-hidden="true"
-                >
-                  sync
-                </span>
-                <span>{isRefreshing ? "Refreshing..." : "Refresh"}</span>
-              </button>
-            )}
+
+            <Link
+              href="/intake"
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-primary hover:bg-primary-hover text-on-primary text-sm font-medium shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary whitespace-nowrap"
+            >
+              <span>Donate Gear</span>
+            </Link>
           </div>
         </div>
 
-        {/* Mobile Scrollable Pill Nav (<768px) */}
+        {/* Mobile Pill Navigation (<768px) */}
         <nav
-          aria-label="Mobile console views"
-          className="md:hidden border-t border-outline px-md py-xs flex items-center gap-xs overflow-x-auto bg-surface"
+          aria-label="Mobile navigation"
+          className="md:hidden border-t border-outline px-4 py-2 flex items-center gap-1.5 overflow-x-auto bg-surface/90"
         >
           {NAV_ITEMS.map((item) => {
             const active = pathname === item.href;
@@ -224,9 +195,9 @@ export function TopBar({
                 key={item.href}
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                className={`px-md py-xs rounded-full font-label text-label-sm whitespace-nowrap shrink-0 border transition-colors ${
+                className={`px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 border transition-colors ${
                   active
-                    ? "bg-primary text-on-primary border-primary"
+                    ? "bg-secondary text-on-secondary border-secondary"
                     : "bg-surface-elevated text-on-surface-secondary border-outline hover:text-on-surface"
                 }`}
               >
@@ -237,79 +208,84 @@ export function TopBar({
         </nav>
       </header>
 
-      {/* ? Guide Modal */}
-      {guideOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="warmhands-guide-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/50 p-lg"
-          onClick={() => setGuideOpen(false)}
-        >
-          <div
-            className="w-full max-w-2xl bg-surface-elevated border border-outline rounded-lg p-xl flex flex-col gap-lg shadow-xl"
-            onClick={(e) => e.stopPropagation()}
+      {/* Minimal "How it works" Modal/Drawer */}
+      <AnimatePresence>
+        {drawerOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="how-it-works-title"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 backdrop-blur-xs p-4"
+            onClick={() => setDrawerOpen(false)}
           >
-            <div className="flex items-start justify-between gap-md border-b border-outline pb-md">
-              <div className="flex flex-col gap-xs">
-                <span className="font-mono text-mono-sm text-primary uppercase">
-                  Public Interactive Sandbox
-                </span>
-                <h2
-                  id="warmhands-guide-title"
-                  className="font-headline text-headline-md text-on-surface"
+            <motion.div
+              initial={{ opacity: 0, y: 16, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12, scale: 0.98 }}
+              transition={{ duration: 0.2 }}
+              className="w-full max-w-xl bg-surface-elevated border border-outline rounded-2xl p-6 sm:p-8 shadow-card-hover flex flex-col gap-5"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <span className="text-xs font-semibold uppercase tracking-wider text-primary">
+                    How WarmHands works
+                  </span>
+                  <h2
+                    id="how-it-works-title"
+                    className="font-display font-bold text-xl text-on-surface mt-1"
+                  >
+                    From campus hostel to night shelter
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(false)}
+                  aria-label="Close guide"
+                  className="p-2 rounded-full border border-outline text-on-surface-secondary hover:bg-surface-muted transition-colors"
                 >
-                  How to Try WarmHands (No Sign-Up Needed)
-                </h2>
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setGuideOpen(false)}
-                aria-label="Close guide"
-                className="px-sm py-xs rounded border border-outline text-on-surface-secondary hover:bg-surface-muted font-label text-label-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                Close
-              </button>
-            </div>
 
-            <div className="bg-success-container border border-success rounded-md px-md py-sm flex items-center gap-sm text-on-success-container">
-              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                verified_user
-              </span>
-              <p className="font-body text-body-sm">
-                This is a safe public demo. Click anything you like &mdash; hit{" "}
-                <strong>Reset Demo</strong> anytime.
-              </p>
-            </div>
+              <div className="bg-success-container border border-success/20 rounded-xl px-4 py-3 flex items-center gap-2.5 text-on-success-container text-sm">
+                <ShieldCheck className="w-4 h-4 shrink-0 text-success" />
+                <span>
+                  Safe public sandbox &mdash; try every flow freely and click{" "}
+                  <strong>Reset</strong> anytime.
+                </span>
+              </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-md">
-              {GUIDE_STEPS.map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={() => setGuideOpen(false)}
-                  className="bg-surface border border-outline hover:border-primary rounded-md p-md flex flex-col gap-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-mono-sm text-primary">
-                      {item.step}
-                    </span>
-                    <span className="material-symbols-outlined text-title-md text-on-surface-muted" aria-hidden="true">
-                      arrow_forward
-                    </span>
-                  </div>
-                  <h3 className="font-title text-title-md text-on-surface">
-                    {item.title}
-                  </h3>
-                  <p className="font-body text-body-sm text-on-surface-secondary">
-                    {item.summary}
-                  </p>
-                </Link>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {HOW_IT_WORKS.map((item) => (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setDrawerOpen(false)}
+                    className="group bg-surface border border-outline hover:border-primary/50 rounded-xl p-4 flex flex-col gap-1.5 transition-all"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-primary-container text-on-primary-container text-xs font-bold">
+                        {item.step}
+                      </span>
+                      <ArrowRight className="w-4 h-4 text-on-surface-muted group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
+                    </div>
+                    <h3 className="font-display font-semibold text-sm text-on-surface mt-1">
+                      {item.title}
+                    </h3>
+                    <p className="text-xs leading-relaxed text-on-surface-secondary">
+                      {item.summary}
+                    </p>
+                  </Link>
+                ))}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </>
   );
 }
