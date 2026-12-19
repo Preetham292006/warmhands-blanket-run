@@ -22,6 +22,8 @@ import BlurText from "@/components/fx/BlurText";
 import ClickSpark, { type ClickSparkHandle } from "@/components/fx/ClickSpark";
 import { VoiceBriefButton } from "@/components/VoiceBriefButton";
 import { TranslateNoteBar } from "@/components/TranslateNoteBar";
+import { WhyShelterChips } from "@/components/WhyShelterChips";
+import { HonestyBadges } from "@/components/HonestyBadges";
 import {
   OutreachSighting,
   Shelter,
@@ -256,7 +258,14 @@ export default function StreetOutreachPage() {
         </div>
       </section>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12 space-y-12">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12 space-y-10">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs sm:text-sm text-slate-600">
+            Drop a street pin — we match the closest shelter, calculate scooter
+            ETA, and show senior helpline info.
+          </p>
+          <HonestyBadges sheltersCount={shelters.length || 5} />
+        </div>
         {errorMsg && (
           <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -492,24 +501,39 @@ export default function StreetOutreachPage() {
                     animate={{ opacity: 1, y: 0 }}
                     className="rounded-2xl bg-white border border-[#EAE7E1] p-6 sm:p-7 shadow-card space-y-5"
                   >
-                    <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 flex items-start justify-between gap-3">
-                      <div>
-                        <div className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
-                          Nearest Helper Matched
+                    <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 space-y-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <div className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
+                            Nearest Shelter Matched
+                          </div>
+                          <h3 className="font-display text-lg font-bold text-slate-900 mt-0.5">
+                            {createdResult.nearestShelterName}
+                          </h3>
+                          <p className="text-xs sm:text-sm text-slate-700 mt-1">
+                            {createdResult.distanceKm} km away &middot; ~
+                            <strong>{createdResult.etaMins} min</strong> by scooter
+                          </p>
                         </div>
-                        <h3 className="font-display text-lg font-bold text-slate-900 mt-0.5">
-                          {createdResult.nearestShelterName}
-                        </h3>
-                        <p className="text-xs sm:text-sm text-slate-700 mt-1">
-                          {createdResult.distanceKm} km away &middot; ~
-                          <strong>{createdResult.etaMins} min</strong> by
-                          scooter &middot; Priority{" "}
-                          <strong>{createdResult.urgencyScore}/100</strong>
-                        </p>
+                        <span className="px-2.5 py-1 rounded-full bg-white border border-emerald-200 text-emerald-700 text-xs font-semibold shrink-0">
+                          {createdResult.outreachId}
+                        </span>
                       </div>
-                      <span className="px-2.5 py-1 rounded-full bg-white border border-emerald-200 text-emerald-700 text-xs font-semibold shrink-0">
-                        {createdResult.outreachId}
-                      </span>
+                      <WhyShelterChips
+                        shelterName={createdResult.nearestShelterName}
+                        distanceKm={createdResult.distanceKm}
+                        etaMins={createdResult.etaMins}
+                        remainingNeed={
+                          shelters.find(
+                            (sh) => sh.shelterId === createdResult.nearestShelterId
+                          )?.remainingNeed ?? 6
+                        }
+                        tempC={
+                          shelters.find(
+                            (sh) => sh.shelterId === createdResult.nearestShelterId
+                          )?.effectiveTempC ?? 15
+                        }
+                      />
                     </div>
 
                     {/* Google Maps Directions CTA */}
@@ -603,8 +627,20 @@ export default function StreetOutreachPage() {
                         <span className="px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold uppercase">
                           {s.vulnerability}
                         </span>
-                        <span className="text-xs text-slate-500 font-semibold">
-                          Urgency {s.urgencyScore}/100
+                        <span
+                          className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${
+                            s.status === "HELPED"
+                              ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                              : s.urgencyScore >= 65
+                              ? "bg-rose-50 border-rose-200 text-rose-700"
+                              : "bg-amber-50 border-amber-200 text-amber-700"
+                          }`}
+                        >
+                          {s.status === "HELPED"
+                            ? "All Set"
+                            : s.urgencyScore >= 65
+                            ? "Urgent Tonight"
+                            : "Needs Soon"}
                         </span>
                       </div>
                       <h3 className="font-display text-base font-bold text-slate-900">

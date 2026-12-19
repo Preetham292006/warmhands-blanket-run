@@ -159,9 +159,20 @@ export interface DispatchRecord {
   claimExpiresAt?: string;
   escalationAttempt?: number;
   lastEscalatedAt?: string;
+  createdAt?: string;
+  claimedAt?: string;
+  deliveredAt?: string;
+  handoffLanguage?: string;
+  receiptId?: string;
   timestamp: string;
   clockIst: string;
   decisionExplanation?: DecisionExplanation;
+}
+
+export interface SafetyMode {
+  paused: boolean;
+  reason: string;
+  updatedAt: string;
 }
 
 export interface ElderlineInfo {
@@ -266,6 +277,11 @@ export interface HandoffInfo {
   deliveryStatus: string;
   wardenNote: string;
   wardenConfirmedAt: string;
+  createdAt?: string;
+  claimedAt?: string;
+  deliveredAt?: string;
+  handoffLanguage?: string;
+  receiptId?: string;
   timestamp: string;
 }
 
@@ -283,6 +299,7 @@ export interface DashboardData {
   region: string;
   bucketName: string;
   snsTopicArn: string;
+  safetyMode?: SafetyMode;
   weather: WeatherData;
   hostelHubs: HostelHub[];
   summary: DashboardSummary;
@@ -616,6 +633,7 @@ export async function confirmHandoff(payload: {
   token: string;
   wardenNote: string;
   conditionOk: boolean;
+  lang?: "en" | "te" | "hi";
 }): Promise<{ ok: boolean; httpStatus: number; message?: string; dispatch?: DispatchRecord }> {
   const base = assertApiUrl();
   const res = await fetch(`${base}/handoff/confirm`, {
@@ -632,6 +650,8 @@ export async function confirmHandoff(payload: {
 
 export async function resetDemoState(): Promise<{
   status: string;
+  paused?: boolean;
+  safetyMode?: SafetyMode;
   message: string;
   counts: { shelters: number; pledges: number; dispatches: number; outreach?: number };
 }> {
@@ -769,4 +789,31 @@ export async function subscribeEmailAlerts(
     throw new Error(data.message || `Subscription failed (${res.status})`);
   }
   return data as SubscribeResult;
+}
+
+export async function fetchSafetyMode(): Promise<SafetyMode> {
+  const base = assertApiUrl();
+  const res = await fetch(`${base}/safety-mode`, { cache: "no-store" });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.message || `Safety mode lookup failed (${res.status})`);
+  }
+  return data as SafetyMode;
+}
+
+export async function setSafetyMode(
+  paused: boolean,
+  reason?: string
+): Promise<SafetyMode> {
+  const base = assertApiUrl();
+  const res = await fetch(`${base}/safety-mode`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ paused, reason: reason || "" }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.message || `Safety mode update failed (${res.status})`);
+  }
+  return data as SafetyMode;
 }

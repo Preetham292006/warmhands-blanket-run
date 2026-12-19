@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { QRCodeSVG } from "qrcode.react";
@@ -8,13 +8,18 @@ import {
   AlertTriangle,
   ArrowRight,
   Bell,
+  Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   ExternalLink,
   History,
   Loader2,
+  Lock,
   MapPin,
   PackageCheck,
+  PauseCircle,
+  PlayCircle,
   QrCode,
   RefreshCw,
   Route,
@@ -28,8 +33,12 @@ import { TopBar } from "@/components/TopBar";
 import { SiteFooter } from "@/components/SiteFooter";
 import { VoiceBriefButton } from "@/components/VoiceBriefButton";
 import { TranslateNoteBar } from "@/components/TranslateNoteBar";
+import { GuidedStepBar } from "@/components/GuidedStepBar";
+import { WhyShelterChips } from "@/components/WhyShelterChips";
+import { HonestyBadges } from "@/components/HonestyBadges";
 import BlurText from "@/components/fx/BlurText";
 import BorderBeam from "@/components/fx/BorderBeam";
+import ClickSpark, { type ClickSparkHandle } from "@/components/fx/ClickSpark";
 import TiltedCard from "@/components/fx/TiltedCard";
 import {
   AuditVerifyResult,
@@ -43,6 +52,7 @@ import {
   performDispatchAction,
   purgeDlq,
   resetDemoState,
+  setSafetyMode,
   simulateDispatchTimeout,
   subscribeEmailAlerts,
   triggerDlqTest,
@@ -111,6 +121,31 @@ function formatSigned(val: number | undefined | null, decimals = 1): string {
   return rounded >= 0 ? `+${rounded}` : `${rounded}`;
 }
 
+const LANG_LABEL_MAP: Record<string, string> = {
+  en: "English",
+  te: "తెలుగు",
+  hi: "हिन्दी",
+};
+
+const SAFETY_REASONS = [
+  "Heavy Rain",
+  "Roadblock",
+  "After-Hours Safety",
+] as const;
+
+function formatResponseTime(dispatch: DispatchRecord | null): string {
+  if (!dispatch) return "Demo run";
+  const startRaw = dispatch.createdAt || dispatch.claimedAt || dispatch.timestamp;
+  const endRaw = dispatch.deliveredAt || dispatch.timestamp;
+  const sMs = startRaw ? Date.parse(startRaw) : NaN;
+  const eMs = endRaw ? Date.parse(endRaw) : NaN;
+  if (!Number.isNaN(sMs) && !Number.isNaN(eMs) && eMs >= sMs) {
+    const mins = Math.max(1, Math.round((eMs - sMs) / 60000));
+    return `${mins} min`;
+  }
+  return "Demo run · <1 min";
+}
+
 function getStageNumber(dispatch: DispatchRecord | null): number {
   if (!dispatch) return 1;
   if (dispatch.status === "DELIVERED") return 4;
@@ -153,11 +188,15 @@ function getFriendlyEventTitle(ev: DispatchRecord): string {
 }
 
 export default function TrackDeliveryPage() {
+  const sparkRef = useRef<ClickSparkHandle | null>(null);
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [selectedDispatchId, setSelectedDispatchId] = useState<string>("");
   const [activeTab, setActiveTab] = useState<"history" | "alerts" | "cost">(
     "history"
   );
+  const [safetyReason, setSafetyReason] = useState<string>("Heavy Rain");
+  const [isTogglingSafety, setIsTogglingSafety] = useState(false);
+  const [isJudgeOpen, setIsJudgeOpen] = useState(false);
 
   const [lastRedirect, setLastRedirect] = useState<DecisionExplanation | null>(
     null
@@ -326,6 +365,9 @@ export default function TrackDeliveryPage() {
         setLastRedirect(res.decisionExplanation);
       } else if (action === "ADVANCE_STAGE") {
         setLastRedirect(null);
+        if (res.dispatch?.status === "DELIVERED") {
+          setTimeout(() => sparkRef.current?.spark(), 120);
+        }
       }
       await loadAll(selectedDispatch.dispatchId);
     } catch (err) {
@@ -384,7 +426,7 @@ export default function TrackDeliveryPage() {
     try {
       const qh = await purgeDlq();
       setQueueHealth(qh);
-      setQueueNotice("Failed-Alert Box cleared cleanly.");
+      setQueueNotice("Backup Box cleared cleanly.");
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Purge failed");
     } finally {
@@ -392,11 +434,48 @@ export default function TrackDeliveryPage() {
     }
   }
 
+  async function handleToggleSafetyPause(nextPaused: boolean) {
+    setIsTogglingSafety(true);
+    setErrorMsg(null);
+    try {
+      await setSafetyMode(nextPaused, nextPaused ? safetyReason : "");
+      await loadAll(selectedDispatch?.dispatchId);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Could not update safety switch"
+      );
+    } finally {
+      setIsTogglingSafety(false);
+    }
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF9F7] text-slate-900">
       <TopBar onReset={handleReset} isResetting={isResetting} />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-14 space-y-10">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12 space-y-8">
+        {dashboard?.safetyMode?.paused && (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs sm:text-sm text-amber-950 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-medium">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                Pickups are paused right now ({dashboard.safetyMode.reason || "Safety"}
+                ). Open For Judges &amp; Developers below to resume pickups.
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={isTogglingSafety}
+              onClick={() => handleToggleSafetyPause(false)}
+              className="px-3 py-1 rounded-full bg-amber-900 text-white text-xs font-semibold"
+            >
+              Resume Pickups
+            </button>
+          </div>
+        )}
+
+        <GuidedStepBar currentStep={3} />
+
         {/* Header + Dispatch Switcher */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
@@ -495,20 +574,20 @@ export default function TrackDeliveryPage() {
                       Pickup window: {pickupWindowLabel} left
                     </span>
                   )}
-                  <span
+                  <motion.span
+                    layout
+                    key={isDelivered ? "all-set" : "urgent"}
+                    initial={{ scale: 0.94, opacity: 0.8 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    transition={{ duration: 0.35 }}
                     className={`px-3 py-1 rounded-full text-xs font-semibold border ${
                       isDelivered
                         ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                        : "bg-[#FFF2EE] text-[#D94E28] border-[#F8D2C5]"
+                        : "bg-rose-50 text-rose-700 border-rose-200"
                     }`}
                   >
-                    {isDelivered
-                      ? "Delivered"
-                      : (selectedDispatch.status || "IN_TRANSIT").replaceAll(
-                          "_",
-                          " "
-                        )}
-                  </span>
+                    {isDelivered ? "All Set" : "Urgent Tonight"}
+                  </motion.span>
                 </div>
               </div>
 
@@ -612,6 +691,110 @@ export default function TrackDeliveryPage() {
                 </div>
               </div>
 
+              {/* 3-Check Safe Close Checklist */}
+              <div className="rounded-2xl bg-[#FAF9F7] border border-[#EAE7E1] p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-700">
+                    3-Check Safe Close Checklist
+                  </span>
+                  <span
+                    className={`text-[11px] font-semibold ${
+                      isDelivered ? "text-emerald-700" : "text-amber-700"
+                    }`}
+                  >
+                    {isDelivered
+                      ? "All 3 passed — shelter marked All Set"
+                      : "Waiting for shelter confirmation"}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {[
+                    { label: "Warm item photo checked", done: true },
+                    { label: "Safe Shelter Code matched", done: isDelivered },
+                    {
+                      label: "Shelter count updated & receipt locked",
+                      done: isDelivered,
+                    },
+                  ].map((chk) => (
+                    <div
+                      key={chk.label}
+                      className={`rounded-xl border px-3 py-2 flex items-center gap-2 text-xs font-medium transition-colors ${
+                        chk.done
+                          ? "bg-emerald-50/70 border-emerald-200 text-emerald-800"
+                          : "bg-white border-[#EAE7E1] text-slate-600"
+                      }`}
+                    >
+                      {chk.done ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      ) : (
+                        <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                      )}
+                      <span>{chk.label}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Final Shareable Rescue Receipt Card when DELIVERED */}
+              {isDelivered && (
+                <ClickSpark
+                  ref={sparkRef}
+                  sparkColor={["#059669", "#10B981", "#F59E0B"]}
+                  sparkCount={18}
+                  sparkRadius={30}
+                  duration={500}
+                >
+                  <motion.div
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="rounded-2xl bg-emerald-50/60 border border-emerald-200 p-5 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="inline-flex items-center gap-2 text-xs font-bold text-emerald-800">
+                        <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                        Verified Rescue Receipt
+                      </div>
+                      <span className="font-mono text-[11px] px-2.5 py-0.5 rounded-full bg-white border border-emerald-200 text-emerald-800">
+                        {selectedDispatch.receiptId || selectedDispatch.dispatchId}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                      <div className="rounded-xl bg-white border border-emerald-100 p-2.5">
+                        <div className="text-slate-500">From</div>
+                        <div className="font-semibold text-slate-900 mt-0.5">
+                          {selectedDispatch.originHostel || "Hostel-C"}
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-white border border-emerald-100 p-2.5">
+                        <div className="text-slate-500">Volunteer</div>
+                        <div className="font-semibold text-slate-900 mt-0.5">
+                          {selectedDispatch.volunteerName || "Campus Volunteer"}
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-white border border-emerald-100 p-2.5">
+                        <div className="text-slate-500">Total Time</div>
+                        <div className="font-semibold text-emerald-700 mt-0.5">
+                          {formatResponseTime(selectedDispatch)}
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-white border border-emerald-100 p-2.5">
+                        <div className="text-slate-500">Confirm Language</div>
+                        <div className="font-semibold text-slate-900 mt-0.5">
+                          {LANG_LABEL_MAP[selectedDispatch.handoffLanguage || "en"] ||
+                            "English"}
+                        </div>
+                      </div>
+                    </div>
+
+                    <VoiceBriefButton
+                      label="Play Receipt Summary:"
+                      textEn={`Rescue receipt verified for ${selectedDispatch.shelterName}. ${selectedDispatch.quantity ?? 2} warm items delivered by ${selectedDispatch.volunteerName || "our volunteer"} in ${formatResponseTime(selectedDispatch)}.`}
+                    />
+                  </motion.div>
+                </ClickSpark>
+              )}
+
               {/* Primary Actions */}
               <div className="pt-2 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
@@ -653,7 +836,7 @@ export default function TrackDeliveryPage() {
                     ) : (
                       <>
                         <Route className="w-4 h-4" />
-                        Simulate Emergency Redirect
+                        Test: Move to a More Urgent Shelter
                       </>
                     )}
                   </button>
@@ -673,7 +856,7 @@ export default function TrackDeliveryPage() {
                       ) : (
                         <>
                           <Clock className="w-4 h-4" />
-                          Simulate 20-Min No-Show
+                          Test: Volunteer Never Showed Up
                         </>
                       )}
                     </button>
@@ -681,8 +864,8 @@ export default function TrackDeliveryPage() {
                 </div>
 
                 <p className="text-xs text-slate-500">
-                  Pretends another shelter gets flooded, or tests our
-                  20-minute Ghost-Volunteer failsafe releasing stale claims.
+                  Redirects live if another shelter spikes overnight, or releases
+                  stale claims automatically after 20 minutes.
                 </p>
 
                 {/* Escalation Alert Card */}
@@ -764,6 +947,17 @@ export default function TrackDeliveryPage() {
                     )}
                   </p>
 
+                    {/* Why This Shelter? Evidence Chips */}
+                    <WhyShelterChips
+                      shelterName={activeExplanation.newShelterName}
+                      tempC={activeExplanation.effectiveTempC}
+                      remainingNeed={
+                        activeExplanation.candidatesRanked?.[0]?.remainingNeed ?? 8
+                      }
+                      distanceKm={Math.max(0.5, Math.abs(activeExplanation.detourKm || 2.1))}
+                      etaMins={Math.max(5, Math.abs(activeExplanation.etaDeltaMins || 7))}
+                    />
+
                   {activeExplanation.candidatesRanked?.length > 0 && (
                     <>
                       <div className="hidden md:block overflow-x-auto">
@@ -837,8 +1031,8 @@ export default function TrackDeliveryPage() {
               )}
             </div>
 
-            {/* RIGHT: Tilted QR Handoff Card */}
-            <div className="lg:col-span-5">
+            {/* RIGHT: Safe Shelter Code QR Card */}
+            <div id="warden-qr" className="lg:col-span-5">
               <TiltedCard
                 containerWidth="100%"
                 imageWidth="100%"
@@ -863,12 +1057,15 @@ export default function TrackDeliveryPage() {
                   <div className="relative z-10 w-full flex flex-col items-center">
                     <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold mb-2.5">
                       <QrCode className="w-3.5 h-3.5" />
-                      Shelter Warden QR Handoff
+                      Safe Shelter Code
                     </div>
 
                     <h3 className="font-display text-lg font-bold text-slate-900">
-                      Confirm delivery on a phone
+                      Shelter staff scan this on arrival
                     </h3>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Works on any phone camera — no app login needed.
+                    </p>
 
                     <div className="mt-3 grid grid-cols-3 gap-2 w-full text-[11px] text-slate-600">
                       <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] px-2 py-1.5">
@@ -917,33 +1114,114 @@ export default function TrackDeliveryPage() {
           </div>
         )}
 
-        {/* BOTTOM SECTION: Tabbed Verification & System Health */}
-        <section className="space-y-5">
+        {/* FOR JUDGES & DEVELOPERS: Collapsible Safety Controls & Verification Tabs */}
+        <section className="space-y-4">
+          <div className="rounded-2xl bg-white border border-[#EAE7E1] p-5 shadow-card">
+            <button
+              type="button"
+              onClick={() => setIsJudgeOpen((v) => !v)}
+              className="w-full flex flex-wrap items-center justify-between gap-3 text-left"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                  <Lock className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">
+                    For Judges &amp; Developers
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Tamper-Proof Receipt Book, Backup Box for Failed Alerts, Safety Pause Switch, and Cost Estimate.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <HonestyBadges
+                  sheltersCount={dashboard?.shelters?.length || 5}
+                  weatherSource={dashboard?.weather?.source}
+                />
+                <ChevronDown
+                  className={`w-5 h-5 text-slate-500 transition-transform ${
+                    isJudgeOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </div>
+            </button>
+
+            {isJudgeOpen && (
+              <div className="mt-6 pt-5 border-t border-[#EAE7E1] space-y-6">
+                {/* Volunteer Safety Pause Control */}
+                <div className="rounded-2xl bg-[#FAF9F7] border border-[#EAE7E1] p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div>
+                    <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                      <AlertTriangle className="w-4 h-4 text-amber-600" />
+                      Safety Mode: Pause Pickups
+                    </div>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      Freeze volunteer batch claims during heavy rain or roadblocks while still letting donors save pledges.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      aria-label="Safety pause reason"
+                      value={safetyReason}
+                      onChange={(e) => setSafetyReason(e.target.value)}
+                      className="min-h-[40px] rounded-full border border-[#EAE7E1] bg-white px-3.5 py-1.5 text-xs font-medium text-slate-800"
+                    >
+                      {SAFETY_REASONS.map((r) => (
+                        <option key={r} value={r}>
+                          {r}
+                        </option>
+                      ))}
+                    </select>
+                    {dashboard?.safetyMode?.paused ? (
+                      <button
+                        type="button"
+                        disabled={isTogglingSafety}
+                        onClick={() => handleToggleSafetyPause(false)}
+                        className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                      >
+                        <PlayCircle className="w-3.5 h-3.5" />
+                        Resume Pickups
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={isTogglingSafety}
+                        onClick={() => handleToggleSafetyPause(true)}
+                        className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold"
+                      >
+                        <PauseCircle className="w-3.5 h-3.5" />
+                        Pause Pickups
+                      </button>
+                    )}
+                  </div>
+                </div>
+
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+              <h3 className="font-display text-lg font-bold text-slate-900 tracking-tight">
                 Verification &amp; System Health
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-500">
-                Inspect tamper-proof records, async SQS alerts, and cloud cost
-                estimates.
+              </h3>
+              <p className="text-xs text-slate-500">
+                Inspect tamper-proof receipts, failed-alert backup queue, and AWS running cost estimates.
               </p>
             </div>
 
-            {/* 3-Tab Segmented Switcher: Equal 3-col on mobile, inline pill on desktop */}
+            {/* 3-Tab Segmented Switcher */}
             <div className="grid grid-cols-3 w-full md:w-auto md:inline-flex items-center p-1 rounded-2xl md:rounded-full bg-white border border-[#EAE7E1] shadow-sm self-start">
               {(
                 [
                   {
                     id: "history",
-                    label: "Delivery History",
-                    shortLabel: "History",
+                    label: "Tamper-Proof Receipt Book",
+                    shortLabel: "Receipts",
                     icon: History,
                   },
                   {
                     id: "alerts",
-                    label: "Background Alerts (Safety Net)",
-                    shortLabel: "Alerts",
+                    label: "Backup Box for Failed Alerts",
+                    shortLabel: "Backup Box",
                     icon: AlertTriangle,
                   },
                   {
@@ -997,11 +1275,11 @@ export default function TrackDeliveryPage() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="font-display text-base font-bold text-slate-900">
-                    Tamper-Proof Delivery Timeline
+                    Tamper-Proof Receipt Book
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
                     Every pickup, redirect, and delivery is linked with a
-                    SHA-256 hash chain.
+                    SHA-256 fingerprint so nothing can be secretly altered.
                   </p>
                 </div>
 
@@ -1016,7 +1294,7 @@ export default function TrackDeliveryPage() {
                   ) : (
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
                   )}
-                  Check for Tampering
+                  Check Nothing Changed
                 </button>
               </div>
 
@@ -1074,11 +1352,11 @@ export default function TrackDeliveryPage() {
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                   <h3 className="font-display text-base font-bold text-slate-900">
-                    Async Event Pipeline (SQS + Dead-Letter Queue)
+                    Backup Box for Failed Alerts
                   </h3>
                   <p className="text-xs sm:text-sm text-slate-600 mt-1">
-                    If a text alert fails 3 times, it moves safely to the
-                    Failed-Alert Box instead of crashing the app.
+                    If an alert fails 3 times, it waits safely here instead of
+                    crashing the app.
                   </p>
                 </div>
 
@@ -1092,7 +1370,7 @@ export default function TrackDeliveryPage() {
                     {isQueueActing === "test" && (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     )}
-                    Send Test Broken Alert
+                    Test a Broken Alert
                   </button>
 
                   <button
@@ -1106,7 +1384,7 @@ export default function TrackDeliveryPage() {
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[#EAE7E1] bg-white hover:bg-slate-50 disabled:opacity-45 text-slate-700 text-xs font-semibold"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    Empty Failed Box
+                    Clear Backup Box
                   </button>
 
                   <button
@@ -1371,7 +1649,17 @@ export default function TrackDeliveryPage() {
               </div>
             </div>
           )}
+              </div>
+            )}
+          </div>
         </section>
+
+        <GuidedStepBar
+          currentStep={3}
+          nextHref="/"
+          nextLabel="Back to Overview"
+          nextHint="See all 5 Hyderabad shelters update live on the map, or reset the demo for the next person."
+        />
       </main>
 
       <SiteFooter onReset={handleReset} isResetting={isResetting} />

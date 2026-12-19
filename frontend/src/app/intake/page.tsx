@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 import { TopBar } from "@/components/TopBar";
 import { SiteFooter } from "@/components/SiteFooter";
+import { GuidedStepBar } from "@/components/GuidedStepBar";
+import { WhyShelterChips } from "@/components/WhyShelterChips";
 import BlurText from "@/components/fx/BlurText";
 import ClickSpark, { type ClickSparkHandle } from "@/components/fx/ClickSpark";
 import BorderBeam from "@/components/fx/BorderBeam";
@@ -27,7 +29,9 @@ import Magnet from "@/components/fx/Magnet";
 import {
   BoundingBox,
   CreatePledgeResult,
+  Shelter,
   createPledge,
+  fetchDashboard,
   getUploadUrl,
   resetDemoState,
   uploadFileToS3,
@@ -80,6 +84,13 @@ export default function DonateIntakePage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isTechOpen, setIsTechOpen] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
+  const [shelters, setShelters] = useState<Shelter[]>([]);
+
+  useEffect(() => {
+    fetchDashboard()
+      .then(({ data }) => setShelters(data.shelters || []))
+      .catch(() => {});
+  }, []);
 
   function handleFilePicked(file: File | null) {
     if (!file) return;
@@ -259,9 +270,10 @@ export default function DonateIntakePage() {
         </div>
       </section>
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-12">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-10 space-y-6">
+        <GuidedStepBar currentStep={1} />
         {errorMsg && (
-          <div className="mb-6 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 flex items-center gap-2">
+          <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
@@ -276,21 +288,25 @@ export default function DonateIntakePage() {
             >
               {/* Photo Upload Zone */}
               <div>
-                <div className="flex items-center justify-between mb-2">
-                  <label className="text-sm font-semibold text-slate-900">
-                    Blanket or Jacket Photo
-                  </label>
-                  {previewUrl && (
-                    <button
-                      type="button"
-                      onClick={clearPhoto}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-800"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                      Remove photo
-                    </button>
-                  )}
-                </div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-sm font-semibold text-slate-900">
+                        Blanket or Jacket Photo
+                      </label>
+                      {previewUrl && (
+                        <button
+                          type="button"
+                          onClick={clearPhoto}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-800"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          Remove photo
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-500 mb-2.5">
+                      Checks it&apos;s warm clothing and blocks duplicate photos
+                      before saving.
+                    </p>
 
                 {!previewUrl ? (
                   <div
@@ -707,35 +723,52 @@ export default function DonateIntakePage() {
                       ))}
                     </div>
 
-                    {/* Key Summary Details */}
-                    {isApproved && result.pledge && (
-                      <div className="grid grid-cols-2 gap-3">
-                        <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] p-3.5">
-                          <div className="text-xs text-slate-500">
-                            Warmth Grade
+                    {/* Key Summary Details + Why This Shelter Chips */}
+                    {isApproved && result.pledge && (() => {
+                      const matched = shelters.find(
+                        (s) => s.shelterId === result.pledge?.recommendedShelterId
+                      );
+                      return (
+                        <div className="space-y-3">
+                          <div className="grid grid-cols-2 gap-3">
+                            <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] p-3.5">
+                              <div className="text-xs text-slate-500">
+                                Warmth Grade
+                              </div>
+                              <div className="mt-0.5 font-display text-lg font-bold text-slate-900">
+                                {result.pledge.warmthGrade}
+                              </div>
+                              <div className="text-xs text-slate-500">
+                                {result.pledge.thermalRating}
+                              </div>
+                            </div>
+                            <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] p-3.5">
+                              <div className="text-xs text-slate-500">
+                                Matched Shelter
+                              </div>
+                              <div className="mt-0.5 font-display text-sm font-bold text-slate-900">
+                                {result.pledge.recommendedShelter}
+                              </div>
+                              <div className="text-xs text-slate-500">
+                                {result.pledge.status === "AUTO_VERIFIED"
+                                  ? "Auto-verified by AI"
+                                  : "Queued for review"}
+                              </div>
+                            </div>
                           </div>
-                          <div className="mt-0.5 font-display text-lg font-bold text-slate-900">
-                            {result.pledge.warmthGrade}
-                          </div>
-                          <div className="text-xs text-slate-500">
-                            {result.pledge.thermalRating}
-                          </div>
+                          <WhyShelterChips
+                            shelterName={result.pledge.recommendedShelter}
+                            tempC={
+                              result.pledge.weatherAdvisory?.tempC ??
+                              matched?.effectiveTempC ??
+                              15
+                            }
+                            remainingNeed={matched?.remainingNeed ?? 8}
+                            distanceKm={matched?.distanceKm ?? 3.4}
+                          />
                         </div>
-                        <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE7E1] p-3.5">
-                          <div className="text-xs text-slate-500">
-                            Matched Shelter
-                          </div>
-                          <div className="mt-0.5 font-display text-sm font-bold text-slate-900">
-                            {result.pledge.recommendedShelter}
-                          </div>
-                          <div className="text-xs text-slate-500">
-                            {result.pledge.status === "AUTO_VERIFIED"
-                              ? "Auto-verified by AI"
-                              : "Queued for review"}
-                          </div>
-                        </div>
-                      </div>
-                    )}
+                      );
+                    })()}
 
                     {/* Live Anti-Thin-Shawl Weather Advisory */}
                     {(result.weatherAdvisory ||
@@ -786,7 +819,7 @@ export default function DonateIntakePage() {
                         className="w-full flex items-center justify-between text-xs font-semibold text-slate-600 hover:text-slate-900 py-1"
                       >
                         <span>
-                          Technical Details (AI tags &amp; API output)
+                          For Judges &amp; Developers (AI tags &amp; API output)
                         </span>
                         <ChevronDown
                           className={`w-4 h-4 transition-transform ${
@@ -821,6 +854,12 @@ export default function DonateIntakePage() {
             </ClickSpark>
           </div>
         </div>
+        <GuidedStepBar
+          currentStep={1}
+          nextHref="/race-lab"
+          nextLabel="Next Step: Volunteer"
+          nextHint="See how one volunteer claims this batch even if 25 tap together."
+        />
       </main>
 
       <SiteFooter onReset={handleReset} isResetting={isResetting} />

@@ -1284,6 +1284,8 @@ def execute_atomic_claim(
         "pledgeId": pledge_id,
         "requestTag": request_tag,
         "timestamp": ts,
+        "createdAt": ts,
+        "claimedAt": ts,
         "clockIst": clock_ist,
     }
 
@@ -1481,8 +1483,79 @@ def execute_atomic_claim(
     return 200, response_payload
 
 
+def get_safety_mode() -> dict[str, Any]:
+    """Read persisted volunteer pickup safety pause state from DynamoDB."""
+    try:
+        item = shelters_table.get_item(Key={"shelterId": "meta-safety"}).get("Item") or {}
+    except ClientError:
+        item = {}
+    return {
+        "paused": bool(item.get("paused", False)),
+        "reason": str(item.get("reason", "")),
+        "updatedAt": str(item.get("updatedAt", "")),
+    }
+
+
+def handle_get_safety_mode() -> dict[str, Any]:
+    """GET /safety-mode: Return volunteer pickup safety pause state."""
+    return json_response(200, get_safety_mode())
+
+
+def handle_post_safety_mode(event: dict[str, Any]) -> dict[str, Any]:
+    """POST /safety-mode: Pause or resume volunteer batch pickups for field safety."""
+    body = parse_body(event)
+    paused = bool(body.get("paused", False))
+    reason = str(body.get("reason", "")).strip()
+    if paused and not reason:
+        reason = "Heavy rain / unsafe night travel advisory"
+    if not paused:
+        reason = ""
+    ts = now_ist_iso()
+    shelters_table.put_item(
+        Item={
+            "shelterId": "meta-safety",
+            "paused": paused,
+            "reason": reason[:120],
+            "updatedAt": ts,
+        }
+    )
+    audit_block = execute_hash_chained_transaction(
+        event_type="SAFETY_PAUSE_ENABLED" if paused else "SAFETY_PAUSE_CLEARED",
+        route="Volunteer Safety Switch",
+        delivery_status="PAUSED" if paused else "ACTIVE",
+        sns_message_id=f"safety-switch:{ts}",
+        payload={"paused": paused, "reason": reason[:120]},
+    )
+    return json_response(
+        200,
+        {
+            "paused": paused,
+            "reason": reason[:120],
+            "updatedAt": ts,
+            "auditBlock": audit_block,
+        },
+    )
+
+
 def handle_claim_batch(event: dict[str, Any]) -> dict[str, Any]:
     """POST /claims: Atomically claim shelter batch with TransactWriteItems + Idempotency-Key."""
+    safety = get_safety_mode()
+    if safety["paused"]:
+        reason_txt = safety["reason"] or "volunteer safety advisory"
+        return json_response(
+            423,
+            {
+                "error": "SAFETY_PAUSED",
+                "statusCode": 423,
+                "paused": True,
+                "reason": safety["reason"],
+                "message": (
+                    f"Pickups are temporarily paused for volunteer safety ({reason_txt}). "
+                    "Donations can still be saved for later."
+                ),
+            },
+        )
+
     body = parse_body(event)
     shelter_id = str(body.get("shelterId", "")).strip()
     volunteer_name = str(body.get("volunteerName", "Ravi K.")).strip() or "Ravi K."
@@ -1515,6 +1588,23 @@ def handle_claim_batch(event: dict[str, Any]) -> dict[str, Any]:
 
 def handle_stress_test(event: dict[str, Any]) -> dict[str, Any]:
     """POST /stress-test: Run 25 concurrent Lambda-to-DynamoDB TransactWriteItems claims."""
+    safety = get_safety_mode()
+    if safety["paused"]:
+        reason_txt = safety["reason"] or "volunteer safety advisory"
+        return json_response(
+            423,
+            {
+                "error": "SAFETY_PAUSED",
+                "statusCode": 423,
+                "paused": True,
+                "reason": safety["reason"],
+                "message": (
+                    f"Pickups are temporarily paused for volunteer safety ({reason_txt}). "
+                    "Donations can still be saved for later."
+                ),
+            },
+        )
+
     body = parse_body(event)
     requested_threads = int(body.get("threads", 25))
     requested_threads = max(2, min(25, requested_threads))
@@ -1703,16 +1793,21 @@ def handle_dispatch_action(event: dict[str, Any]) -> dict[str, Any]:
             3: ("DELIVERED", "QUEUED_SQS", "DISPATCH_DELIVERED"),
         }
         new_status, delivery_status, event_type = stage_status_map[next_stage]
+        update_expr = "SET stage = :st, #status = :status, deliveryStatus = :ds, updatedAt = :ts"
+        expr_vals: dict[str, Any] = {
+            ":st": next_stage,
+            ":status": new_status,
+            ":ds": delivery_status,
+            ":ts": ts,
+        }
+        if new_status == "DELIVERED":
+            update_expr += ", deliveredAt = :ts, handoffLanguage = :lang"
+            expr_vals[":lang"] = str(existing.get("handoffLanguage", "en") or "en")
         resp = dispatches_table.update_item(
             Key={"dispatchId": dispatch_id},
-            UpdateExpression="SET stage = :st, #status = :status, deliveryStatus = :ds, updatedAt = :ts",
+            UpdateExpression=update_expr,
             ExpressionAttributeNames={"#status": "status"},
-            ExpressionAttributeValues={
-                ":st": next_stage,
-                ":status": new_status,
-                ":ds": delivery_status,
-                ":ts": ts,
-            },
+            ExpressionAttributeValues=expr_vals,
             ReturnValues="ALL_NEW",
         )
         updated_dispatch = attach_handoff_token(resp["Attributes"])
@@ -1739,8 +1834,8 @@ def handle_dispatch_action(event: dict[str, Any]) -> dict[str, Any]:
         try:
             dispatches_table.update_item(
                 Key={"dispatchId": dispatch_id},
-                UpdateExpression="SET snsMessageId = :sid",
-                ExpressionAttributeValues={":sid": sqs_ref},
+                UpdateExpression="SET snsMessageId = :sid, receiptId = :rid",
+                ExpressionAttributeValues={":sid": sqs_ref, ":rid": audit["auditId"]},
             )
             audit_table.update_item(
                 Key={"auditId": audit["auditId"]},
@@ -1750,6 +1845,7 @@ def handle_dispatch_action(event: dict[str, Any]) -> dict[str, Any]:
         except ClientError:
             pass
         updated_dispatch["snsMessageId"] = sqs_ref
+        updated_dispatch["receiptId"] = audit["auditId"]
         return json_response(
             200, {"dispatch": updated_dispatch, "audit": audit, "snsMessageId": sqs_ref}
         )
@@ -2109,6 +2205,11 @@ def handle_get_handoff(event: dict[str, Any]) -> dict[str, Any]:
             "deliveryStatus": str(dispatch.get("deliveryStatus", "")),
             "wardenNote": str(dispatch.get("wardenNote", "")),
             "wardenConfirmedAt": str(dispatch.get("wardenConfirmedAt", "")),
+            "createdAt": str(dispatch.get("createdAt", dispatch.get("timestamp", ""))),
+            "claimedAt": str(dispatch.get("claimedAt", dispatch.get("timestamp", ""))),
+            "deliveredAt": str(dispatch.get("deliveredAt", dispatch.get("wardenConfirmedAt", ""))),
+            "handoffLanguage": str(dispatch.get("handoffLanguage", "en")),
+            "receiptId": str(dispatch.get("receiptId", "")),
             "timestamp": str(dispatch.get("timestamp", "")),
         },
     )
@@ -2121,6 +2222,8 @@ def handle_handoff_confirm(event: dict[str, Any]) -> dict[str, Any]:
     token = str(body.get("token", "")).strip()
     warden_note = str(body.get("wardenNote", "Condition verified by shelter warden")).strip()
     condition_ok = bool(body.get("conditionOk", True))
+    raw_lang = str(body.get("lang", "en")).strip().lower()
+    handoff_lang = raw_lang if raw_lang in {"en", "te", "hi"} else "en"
 
     if not verify_handoff_token(dispatch_id, token):
         return json_response(
@@ -2148,6 +2251,7 @@ def handle_handoff_confirm(event: dict[str, Any]) -> dict[str, Any]:
         UpdateExpression=(
             "SET stage = :st, #status = :delivered, deliveryStatus = :ds, "
             "wardenNote = :wn, conditionOk = :cok, wardenConfirmedAt = :ts, "
+            "deliveredAt = :ts, handoffLanguage = :lang, "
             "snsMessageId = :sid, updatedAt = :ts"
         ),
         ExpressionAttributeNames={"#status": "status"},
@@ -2158,6 +2262,7 @@ def handle_handoff_confirm(event: dict[str, Any]) -> dict[str, Any]:
             ":wn": warden_note,
             ":cok": condition_ok,
             ":ts": ts,
+            ":lang": handoff_lang,
             ":sid": pending_ref,
         },
         ReturnValues="ALL_NEW",
@@ -2184,10 +2289,20 @@ def handle_handoff_confirm(event: dict[str, Any]) -> dict[str, Any]:
             "shelterId": shelter_id,
             "wardenNote": warden_note,
             "conditionOk": condition_ok,
+            "handoffLanguage": handoff_lang,
             "confirmedAt": ts,
         },
         audit_extra={"targetDispatchId": dispatch_id, "shelterId": shelter_id},
     )
+    try:
+        dispatches_table.update_item(
+            Key={"dispatchId": dispatch_id},
+            UpdateExpression="SET receiptId = :rid",
+            ExpressionAttributeValues={":rid": audit["auditId"]},
+        )
+        updated_dispatch["receiptId"] = audit["auditId"]
+    except ClientError:
+        pass
 
     sqs_ref = enqueue_dispatch_event(
         subject=f"WarmHands QR Handoff Confirmed: {dispatch_id} -> {shelter_name}",
@@ -3046,6 +3161,8 @@ def handle_reset() -> dict[str, Any]:
             "claimExpiresAt": (now + timedelta(minutes=20)).isoformat(timespec="milliseconds"),
             "escalationAttempt": 0,
             "snsMessageId": "seed-sns-882a-491c",
+            "createdAt": (now - timedelta(minutes=22)).isoformat(timespec="milliseconds"),
+            "claimedAt": (now - timedelta(minutes=12)).isoformat(timespec="milliseconds"),
             "timestamp": (now - timedelta(minutes=12)).isoformat(timespec="milliseconds"),
             "clockIst": (now - timedelta(minutes=12)).strftime("%H:%M:%S.%f")[:-3],
         },
@@ -3063,7 +3180,12 @@ def handle_reset() -> dict[str, Any]:
             "stage": 3,
             "status": "DELIVERED",
             "deliveryStatus": "DELIVERED",
+            "handoffLanguage": "te",
+            "receiptId": "AUD-SEED02",
             "snsMessageId": "seed-sns-880f-112d",
+            "createdAt": (now - timedelta(minutes=63)).isoformat(timespec="milliseconds"),
+            "claimedAt": (now - timedelta(minutes=57)).isoformat(timespec="milliseconds"),
+            "deliveredAt": (now - timedelta(minutes=45)).isoformat(timespec="milliseconds"),
             "timestamp": (now - timedelta(minutes=45)).isoformat(timespec="milliseconds"),
             "clockIst": (now - timedelta(minutes=45)).strftime("%H:%M:%S.%f")[:-3],
         },
@@ -3134,12 +3256,23 @@ def handle_reset() -> dict[str, Any]:
             audit_extra={"targetDispatchId": d["dispatchId"], "shelterId": d["shelterId"]},
         )
 
+    shelters_table.put_item(
+        Item={
+            "shelterId": "meta-safety",
+            "paused": False,
+            "reason": "",
+            "updatedAt": ts_now,
+        }
+    )
+
     weather = get_hyderabad_weather()
 
     return json_response(
         200,
         {
             "status": "RESET",
+            "paused": False,
+            "safetyMode": {"paused": False, "reason": "", "updatedAt": ts_now},
             "message": "Demo state reset to 5 open Hyderabad shelters, 3 pledges, 2 dispatches, and clean hash-chain.",
             "weather": weather,
             "counts": {
@@ -3234,6 +3367,7 @@ def handle_get_dashboard(event: dict[str, Any]) -> dict[str, Any]:
             "region": REGION,
             "bucketName": BUCKET_NAME,
             "snsTopicArn": SNS_TOPIC_ARN,
+            "safetyMode": get_safety_mode(),
             "weather": {
                 **weather,
                 "effectiveTempC": round(effective_temp_c, 1),
@@ -3319,6 +3453,10 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             return handle_queue_health()
         if method == "GET" and path.endswith("/handoff"):
             return handle_get_handoff(event)
+        if method == "GET" and path.endswith("/safety-mode"):
+            return handle_get_safety_mode()
+        if method == "POST" and path.endswith("/safety-mode"):
+            return handle_post_safety_mode(event)
         if method == "GET" and path.endswith("/dashboard"):
             return handle_get_dashboard(event)
 

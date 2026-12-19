@@ -1,6 +1,6 @@
-# WarmHands (Blanket Run) v5.0
+# WarmHands (Blanket Run) v5.1
 
-WarmHands connects surplus blankets & jackets from Hyderabad campus hostels to the city night shelters and people sleeping outdoors who need warmth most tonight. It verifies donation photos with AI, matches street outreach sightings with GPS and scooter ETAs, locks volunteer pickups so two people never claim the same batch, automatically escalates ghosted pickups after 20 minutes, speaks Hindi/English voice briefs via Amazon Polly, and lets shelter wardens confirm delivery in English, తెలుగు, or हिन्दी.
+WarmHands connects surplus blankets & jackets from Hyderabad campus hostels to the city night shelters and people sleeping outdoors who need warmth most tonight. It verifies donation photos with AI, explains why each shelter was chosen with live evidence chips, matches street outreach sightings with GPS and scooter ETAs, locks volunteer pickups so two people never claim the same batch, pauses pickups cleanly during unsafe weather, automatically escalates ghosted pickups after 20 minutes, speaks Hindi/English voice briefs via Amazon Polly, and prints a verified Rescue Receipt when wardens confirm delivery via QR in English, తెలుగు, or हिन्दी.
 
 - **Open Live App (No Login Required):** https://main.d3rg44erd9tgz9.amplifyapp.com
 - **Live Backend API (`ap-south-1`):** `https://aowl5pqomf.execute-api.ap-south-1.amazonaws.com`
@@ -11,11 +11,11 @@ WarmHands connects surplus blankets & jackets from Hyderabad campus hostels to t
 
 | Step | Page | Click This | What You'll See |
 |---|---|---|---|
-| **1** | **Overview** (`/`) | `Pretend It's 9°C Tonight` (or any shelter circle) | Hyderabad shelters & amber street sighting pins update live on the OpenStreetMap map |
+| **1** | **Overview** (`/`) | `Pretend It's 9°C Tonight` or `Why this shelter?` chips | Shelters flip urgency live (`Urgent Tonight` / `Needs Soon` / `All Set`) and reveal real temperature, shortage, & distance proof |
 | **2** | **Spot Help** (`/outreach`) | `Use My Current Location` + `Pin Location & Match Nearest Helper` | Computes closest open shelter, scooter ETA, Google Maps Directions, `Elderline 14567`, & Polly voice brief |
 | **3** | **Donate** (`/intake`) | `Try sample coffee cup` then `Verify & Donate Blankets/Jackets` | AI blocks the coffee cup (`422`), draws bounding boxes on a coat, shows live weather advisory, & stops duplicate photos (`409`) |
-| **4** | **Volunteer** (`/race-lab`) | `Try 25 People at Once` | Animated 25-dot dark `RaceArena` where `1` volunteer locks the batch & `24` are safely blocked (`0` oversold) |
-| **5** | **Track & QR** (`/dispatch`) | `Simulate 20-Min No-Show`, `Listen (HI)`, `Translate Note`, & QR code | Triggers timeout escalation + `ESC_TIMEOUT_RELEASED` SHA-256 block, speaks via Polly `Kajal`, translates to Telugu, & confirms in **EN / తెలుగు / हिन्दी** |
+| **4** | **Volunteer** (`/race-lab`) | `Test: 25 People Tap Together` | Animated 25-dot dark `RaceArena` where `1` volunteer locks the batch & `24` are safely blocked (`0` double-bookings) |
+| **5** | **Track** (`/dispatch`) | `Test: Volunteer Never Showed Up`, `Safe Shelter Code`, & `For Judges & Developers` | Triggers timeout escalation + `ESC_TIMEOUT_RELEASED` block, confirms 3-Check Safe Close + Rescue Receipt via QR, checks the Tamper-Proof Receipt Book, & toggles `Pause Pickups` |
 
 > Safe public sandbox: click anything you like and hit **Reset** in the top bar anytime to restore clean demo data (`5` shelters, `3` pledges, `2` dispatches, `2` street sightings).
 
@@ -59,7 +59,7 @@ flowchart LR
 | Resource | Identifier / ARN | Purpose |
 |---|---|---|
 | **AWS Amplify Hosting** | `d3rg44erd9tgz9` (`https://main.d3rg44erd9tgz9.amplifyapp.com`) | Static Next.js export with HTTP `200` on all 6 routes |
-| **HTTP API Gateway v2** | `https://aowl5pqomf.execute-api.ap-south-1.amazonaws.com` | Public CORS API (`/outreach`, `/voice-brief`, `/translate`, `/simulate-timeout`, `/alerts/subscribe`) |
+| **HTTP API Gateway v2** | `https://aowl5pqomf.execute-api.ap-south-1.amazonaws.com` | Public CORS API (`/outreach`, `/voice-brief`, `/translate`, `/simulate-timeout`, `/safety-mode`, `/alerts/subscribe`) |
 | **API Lambda** | `arn:aws:lambda:ap-south-1:677132534042:function:warmhands-api` | Weather triage, outreach GPS, CV guardrails, Polly/Translate, ACID claims, timeout escalation |
 | **EventBridge Schedule Rule** | `warmhands-escalation-sweep` (`rate(5 minutes)`, `ENABLED`) | Automatic periodic check releasing expired `CLAIMED` volunteer pickups |
 | **SQS Main Queue + DLQ** | `warmhands-dispatch-queue` / `warmhands-dispatch-dlq` | Decoupled event buffer (`VisibilityTimeout=10s`, `maxReceiveCount=3`) |

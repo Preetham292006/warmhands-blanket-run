@@ -7,12 +7,14 @@ import { motion } from "framer-motion";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowRight,
   Camera,
   CheckCircle2,
   Cpu,
   Flame,
+  HandHeart,
   Info,
   Lock,
   MapPin,
@@ -25,6 +27,8 @@ import {
 import { TopBar } from "@/components/TopBar";
 import { SiteFooter } from "@/components/SiteFooter";
 import { AnimatedCounter } from "@/components/AnimatedCounter";
+import { WhyShelterChips } from "@/components/WhyShelterChips";
+import { HonestyBadges } from "@/components/HonestyBadges";
 import Grainient from "@/components/fx/Grainient";
 import EmberField from "@/components/fx/EmberField";
 import SplitText from "@/components/fx/SplitText";
@@ -60,27 +64,27 @@ const HyderabadCommandMap = dynamic(
 function getPriorityTier(shelter: Shelter) {
   if (shelter.status === "FULFILLED" || shelter.remainingNeed <= 0) {
     return {
-      label: "Covered",
+      label: "All Set",
       badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
       barClass: "bg-emerald-500",
     };
   }
-  if (shelter.urgencyScore >= 72) {
+  if (shelter.urgencyScore >= 68) {
     return {
-      label: "Needs help urgently",
+      label: "Urgent Tonight",
       badgeClass: "bg-rose-50 text-rose-700 border-rose-200",
       barClass: "bg-rose-500",
     };
   }
   if (shelter.urgencyScore >= 48) {
     return {
-      label: "High need",
+      label: "Needs Soon",
       badgeClass: "bg-amber-50 text-amber-700 border-amber-200",
       barClass: "bg-amber-500",
     };
   }
   return {
-    label: "Moderate",
+    label: "All Set",
     badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
     barClass: "bg-emerald-500",
   };
@@ -182,6 +186,7 @@ export default function OverviewPage() {
   const openSheltersCount =
     dashboard?.summary?.openSheltersCount ??
     shelters.filter((s) => s.status === "OPEN").length;
+  const safetyMode = dashboard?.safetyMode;
 
   function scrollToMap() {
     const el = document.getElementById("priority-map");
@@ -198,6 +203,26 @@ export default function OverviewPage() {
       <TopBar darkHero onReset={handleReset} isResetting={isResetting} />
 
       <main className="flex-1">
+        {safetyMode?.paused && (
+          <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5 text-amber-950">
+            <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+              <div className="flex items-center gap-2 font-medium">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  Pickups are temporarily paused for volunteer safety (
+                  {safetyMode.reason || "Weather advisory"}). Donations can still
+                  be saved for later.
+                </span>
+              </div>
+              <Link
+                href="/dispatch"
+                className="font-semibold text-amber-900 underline underline-offset-2"
+              >
+                Manage in Track →
+              </Link>
+            </div>
+          </div>
+        )}
         {/* CINEMATIC FULL-VIEWPORT DARK EDITORIAL HERO */}
         <section className="relative overflow-hidden bg-[#0B0A09] text-white border-b border-white/10 min-h-[calc(100svh-58px)] lg:min-h-0 flex flex-col justify-center">
           {/* Static CSS Radial Gradient Fallback beneath WebGL */}
@@ -519,6 +544,83 @@ export default function OverviewPage() {
                 <span>Scroll to explore Hyderabad shelters</span>
                 <ArrowDown className="w-3.5 h-3.5 animate-bounce" />
               </button>
+            </div>
+          </div>
+        </section>
+
+        {/* WHAT DO YOU WANT TO DO? 3-CARD QUICK-START STRIP */}
+        <section className="border-b border-[#EAE7E1] bg-[#FAF9F7]">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+              <div>
+                <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900">
+                  What do you want to do?
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
+                  Pick a path below — no account or setup required.
+                </p>
+              </div>
+              <HonestyBadges
+                weatherSource={weather?.source}
+                sheltersCount={shelters.length || 5}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <Link
+                href="/intake"
+                className="group rounded-2xl bg-white border border-[#EAE7E1] hover:border-[#D94E28]/50 p-5 shadow-card hover:shadow-card-hover transition-all flex items-start gap-4"
+              >
+                <div className="w-10 h-10 rounded-xl bg-[#FFF2EE] text-[#D94E28] flex items-center justify-center shrink-0">
+                  <HandHeart className="w-5 h-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="font-display text-sm sm:text-base font-bold text-slate-900 group-hover:text-[#D94E28] transition-colors">
+                    I have blankets or jackets to give
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600">
+                    Snap a quick photo — we match it to tonight&apos;s coldest
+                    shelter.
+                  </p>
+                </div>
+                <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-[#D94E28] group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
+              </Link>
+
+              <Link
+                href="/race-lab"
+                className="group rounded-2xl bg-white border border-[#EAE7E1] hover:border-emerald-500/50 p-5 shadow-card hover:shadow-card-hover transition-all flex items-start gap-4"
+              >
+                <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                  <Truck className="w-5 h-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="font-display text-sm sm:text-base font-bold text-slate-900 group-hover:text-emerald-700 transition-colors">
+                    I can pick up and deliver a batch
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600">
+                    Claim open shelter batches safely with zero double-bookings.
+                  </p>
+                </div>
+                <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-700 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
+              </Link>
+
+              <Link
+                href="/outreach"
+                className="group rounded-2xl bg-white border border-[#EAE7E1] hover:border-amber-500/50 p-5 shadow-card hover:shadow-card-hover transition-all flex items-start gap-4"
+              >
+                <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+                  <Flame className="w-5 h-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="font-display text-sm sm:text-base font-bold text-slate-900 group-hover:text-amber-700 transition-colors">
+                    I saw someone sleeping in the cold
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600">
+                    Drop a street pin for fast rescue, ETA, and Elderline 14567.
+                  </p>
+                </div>
+                <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-amber-700 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
+              </Link>
             </div>
           </div>
         </section>
@@ -956,23 +1058,36 @@ export default function OverviewPage() {
                           </div>
                         </div>
 
-                        <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                          <span className="text-slate-500">
-                            {shelter.vulnerableCount} residents &middot; Urgency{" "}
-                            <strong className="text-slate-800">
-                              {shelter.urgencyScore}/100
-                            </strong>
-                          </span>
-                          <Link
-                            href={`/race-lab?shelter=${encodeURIComponent(
-                              shelter.shelterId
-                            )}`}
-                            onClick={(e) => e.stopPropagation()}
-                            className="min-h-[44px] sm:min-h-0 px-3 sm:px-0 rounded-xl sm:rounded-none bg-[#FFF2EE] sm:bg-transparent font-semibold text-[#C2411F] hover:text-[#A33417] inline-flex items-center justify-center sm:justify-start gap-1"
-                          >
-                            Pick up
-                            <ArrowRight className="w-3.5 h-3.5" />
-                          </Link>
+                        <div className="mt-3 pt-2.5 border-t border-slate-100 space-y-2.5 text-xs">
+                          <WhyShelterChips
+                            shelterName={shelter.name}
+                            tempC={shelter.effectiveTempC ?? displayTemp}
+                            remainingNeed={shelter.remainingNeed}
+                            distanceKm={shelter.distanceKm}
+                            compact
+                          />
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
+                            <span className="text-slate-500">
+                              {shelter.vulnerableCount} people staying tonight
+                              &middot; {shelter.nearestHostel}
+                            </span>
+                            {safetyMode?.paused ? (
+                              <span className="text-xs font-medium text-amber-700">
+                                Pickups paused for safety
+                              </span>
+                            ) : (
+                              <Link
+                                href={`/race-lab?shelter=${encodeURIComponent(
+                                  shelter.shelterId
+                                )}`}
+                                onClick={(e) => e.stopPropagation()}
+                                className="min-h-[44px] sm:min-h-0 px-3 sm:px-0 rounded-xl sm:rounded-none bg-[#FFF2EE] sm:bg-transparent font-semibold text-[#C2411F] hover:text-[#A33417] inline-flex items-center justify-center sm:justify-start gap-1"
+                              >
+                                I&apos;ll Pick This Up
+                                <ArrowRight className="w-3.5 h-3.5" />
+                              </Link>
+                            )}
+                          </div>
                         </div>
                       </SpotlightCard>
                     </motion.div>

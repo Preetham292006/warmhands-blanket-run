@@ -612,6 +612,8 @@ def ensure_http_api(
         "GET /audit/verify",
         "GET /queue-health",
         "GET /handoff",
+        "GET /safety-mode",
+        "POST /safety-mode",
     ]
     existing_routes = {
         r["RouteKey"]

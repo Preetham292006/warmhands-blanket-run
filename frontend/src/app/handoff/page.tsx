@@ -168,6 +168,7 @@ function HandoffContent() {
         token,
         wardenNote: wardenNote.trim() || t.notePlaceholder,
         conditionOk: true,
+        lang,
       });
       if (!res.ok) {
         setError(res.message || t.invalidMsg);

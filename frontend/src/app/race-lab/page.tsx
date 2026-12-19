@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
+  AlertTriangle,
   ArrowRight,
   CheckCircle2,
   ChevronDown,
@@ -17,6 +18,7 @@ import {
 } from "lucide-react";
 import { TopBar } from "@/components/TopBar";
 import { SiteFooter } from "@/components/SiteFooter";
+import { GuidedStepBar } from "@/components/GuidedStepBar";
 import { RaceArena } from "@/components/RaceArena";
 import BlurText from "@/components/fx/BlurText";
 import SpotlightCard from "@/components/fx/SpotlightCard";
@@ -36,27 +38,27 @@ import {
 function getUrgencyBadge(shelter: Shelter) {
   if (shelter.status === "FULFILLED" || shelter.remainingNeed <= 0) {
     return {
-      label: "Covered",
+      label: "All Set",
       cls: "bg-emerald-50 text-emerald-700 border-emerald-200",
       bar: "bg-emerald-500",
     };
   }
   if (shelter.urgencyScore >= 72) {
     return {
-      label: "Needs help urgently",
+      label: "Urgent Tonight",
       cls: "bg-rose-50 text-rose-700 border-rose-200",
       bar: "bg-rose-500",
     };
   }
   if (shelter.urgencyScore >= 48) {
     return {
-      label: "High need",
+      label: "Needs Soon",
       cls: "bg-amber-50 text-amber-700 border-amber-200",
       bar: "bg-amber-500",
     };
   }
   return {
-    label: "Moderate",
+    label: "All Set",
     cls: "bg-emerald-50 text-emerald-700 border-emerald-200",
     bar: "bg-emerald-500",
   };
@@ -281,11 +283,35 @@ export default function VolunteerPickupsPage() {
     return Math.max(1, ...buckets.map((b) => b.count));
   }, [arenaSummary]);
 
+  const safetyMode = dashboard?.safetyMode;
+  const isPaused = Boolean(safetyMode?.paused);
+
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF9F7] text-slate-900">
       <TopBar onReset={handleReset} isResetting={isResetting} />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-14 space-y-12">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12 space-y-10">
+        {isPaused && (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs sm:text-sm text-amber-950 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-medium">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                Pickups are temporarily paused for volunteer safety (
+                {safetyMode?.reason || "Weather advisory"}). Donations can still
+                be saved on Donate.
+              </span>
+            </div>
+            <Link
+              href="/dispatch"
+              className="font-semibold text-amber-900 underline underline-offset-2"
+            >
+              Manage in Track →
+            </Link>
+          </div>
+        )}
+
+        <GuidedStepBar currentStep={2} />
+
         {/* Clean Header */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div className="max-w-2xl">
@@ -433,24 +459,26 @@ export default function VolunteerPickupsPage() {
                     {isCovered ? (
                       <span className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1 px-3.5 py-2 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold">
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        Covered
+                        All Set
                       </span>
                     ) : (
                       <button
                         type="button"
-                        disabled={claimingId === shelter.shelterId}
+                        disabled={isPaused || claimingId === shelter.shelterId}
                         onClick={() => handleSingleClaim(shelter)}
-                        className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#C2411F] hover:bg-[#A33417] disabled:opacity-60 text-white text-xs font-semibold transition-colors"
+                        className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#C2411F] hover:bg-[#A33417] disabled:opacity-50 text-white text-xs font-semibold transition-colors"
                       >
                         {claimingId === shelter.shelterId ? (
                           <>
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
                             Claiming...
                           </>
+                        ) : isPaused ? (
+                          "Paused for safety"
                         ) : (
                           <>
-                            Claim {claimQty}{" "}
-                            {claimQty === 1 ? "warm item" : "warm items"}
+                            I&apos;ll Pick This Up ({claimQty}{" "}
+                            {claimQty === 1 ? "item" : "items"})
                           </>
                         )}
                       </button>
@@ -482,8 +510,8 @@ export default function VolunteerPickupsPage() {
                 second?
               </h2>
               <p className="mt-1.5 text-sm text-zinc-400 max-w-2xl">
-                Pick any open shelter and send real simultaneous pickup claims to
-                AWS DynamoDB. Only one volunteer can lock the batch.
+                Proves only one volunteer gets the batch when everyone taps at
+                once — zero double-bookings saved.
               </p>
             </div>
 
@@ -508,6 +536,7 @@ export default function VolunteerPickupsPage() {
               <button
                 type="button"
                 disabled={
+                  isPaused ||
                   isTesting ||
                   !targetShelter ||
                   targetShelter.remainingNeed <= 0
@@ -515,13 +544,14 @@ export default function VolunteerPickupsPage() {
                 onClick={handleTwoPersonRace}
                 className="order-2 sm:order-1 w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full border border-white/15 bg-white/[0.06] hover:bg-white/10 disabled:opacity-45 text-xs sm:text-sm font-semibold text-white transition-colors"
               >
-                Try 2 People at Once
+                Test: 2 People Tap Together
               </button>
 
               <Magnet padding={40} magnetStrength={0.35} maxOffset={10} wrapperClassName="order-1 sm:order-2 w-full sm:w-auto">
                 <button
                   type="button"
                   disabled={
+                    isPaused ||
                     isTesting ||
                     !targetShelter ||
                     targetShelter.remainingNeed <= 0
@@ -537,7 +567,7 @@ export default function VolunteerPickupsPage() {
                   ) : (
                     <>
                       <Zap className="w-4 h-4 text-[#FBBF24]" />
-                      Try 25 People at Once
+                      Test: 25 People Tap Together
                     </>
                   )}
                 </button>
@@ -603,7 +633,7 @@ export default function VolunteerPickupsPage() {
               >
                 <span className="inline-flex items-center gap-2">
                   <Lock className="w-3.5 h-3.5 text-[#F59E0B]" />
-                  Engineering Proof (Latency &amp; ACID Lock)
+                  For Judges &amp; Developers (Latency &amp; ACID Lock)
                 </span>
                 <ChevronDown
                   className={`w-4 h-4 transition-transform ${
@@ -717,6 +747,13 @@ export default function VolunteerPickupsPage() {
             </div>
           )}
         </section>
+
+        <GuidedStepBar
+          currentStep={2}
+          nextHref="/dispatch"
+          nextLabel="Next Step: Track"
+          nextHint="Track the active delivery, simulate an emergency redirect, and scan the Safe Shelter Code."
+        />
       </main>
 
       <SiteFooter onReset={handleReset} isResetting={isResetting} />

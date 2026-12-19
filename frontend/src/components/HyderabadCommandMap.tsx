@@ -110,12 +110,12 @@ export default function HyderabadCommandMap({
         : "#059669";
 
       const priorityLabel = isFulfilled
-        ? "Covered"
+        ? "All Set"
         : s.urgencyScore >= 68
-        ? "Needs help urgently"
+        ? "Urgent Tonight"
         : s.urgencyScore >= 48
-        ? "High need"
-        : "Moderate";
+        ? "Needs Soon"
+        : "All Set";
 
       const radius = isFulfilled ? 8.5 : Math.min(18, 9.5 + s.remainingNeed * 0.75);
 
