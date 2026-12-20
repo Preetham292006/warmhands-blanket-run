@@ -110,3 +110,19 @@ npm install
 # Set NEXT_PUBLIC_API_URL=https://aowl5pqomf.execute-api.ap-south-1.amazonaws.com in frontend/.env.local
 npm run dev
 ```
+
+## Live Links
+- **Live App:** https://main.d3rg44erd9tgz9.amplifyapp.com/
+- **Demo Video (YouTube):** (https://youtu.be/yWEfX1v7cLI)
+- **Builder:** Preetham Pallerla (@preethampallerla) · Solo · B.E. IT, MVSR Engineering College (2028)
+
+## Data Honesty & AI Disclosure
+- **Demo vs Live:** The 5 Hyderabad shelters are labeled demo data; weather comes from Open-Meteo (with cached city readings labeled transparently); all cloud services, CV checks, atomic locking, escalation, translation, and Polly audio run live on AWS `ap-south-1` (Mumbai).
+- **AI & Build Tools:** Google Antigravity, Gemini, Remotion, and Google AI Studio (`Gemini 3.8 Flash TTS` for demo narration), plus real in-app Amazon Polly (`Kajal`, `hi-IN`).
+
+## Architecture Trade-offs & Production Roadmap
+- **EventBridge 5-min sweep for >20-min stale claims:** Chosen over per-claim Scheduler timers for operational simplicity and low cost at hackathon scale (trade-off: up to 5 minutes extra worst-case release latency, 25 min total).
+- **Mid-route shelter demand updates:** Next step adds a conditional demand/capacity check inside `TransactWriteItems` (and instant re-routing alert via SQS/SNS) when a shelter fills up while a volunteer is en route.
+- **Auth & abuse protection:** Public demo endpoints skip login for frictionless judging. Production deployment adds Amazon Cognito JWT auth, API Gateway throttling/WAF limits, capped presigned S3 uploads, and OTP verification for shelter warden handoffs.
+- **Tamper-proof Receipt Book:** Delivery receipts are chained using SHA-256 hashes so post-delivery edits break audit verification.
+- **Polly Telugu limitation:** Because Amazon Polly lacks a Telugu voice in `ap-south-1`, shelter notes translate live to Telugu via Amazon Translate while spoken dispatches use Hindi (`Kajal`, `hi-IN`).
